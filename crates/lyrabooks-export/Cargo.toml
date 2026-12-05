@@ -1,0 +1,26 @@
+[package]
+name = "lyrabooks-export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+image.workspace = true
+lopdf.workspace = true
+percent-encoding.workspace = true
+regex.workspace = true
+lyrabooks-core.workspace = true
+scraper.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+typst.workspace = true
+typst-assets.workspace = true
+typst-pdf.workspace = true
+url.workspace = true
+uuid.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

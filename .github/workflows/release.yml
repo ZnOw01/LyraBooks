@@ -59,7 +59,7 @@ jobs:
           key: release-linux-x86_64
 
       - name: Build release binary
-        run: cargo build --release -p ryliox-app --target x86_64-unknown-linux-gnu
+        run: cargo build --release -p lyrabooks-app --target x86_64-unknown-linux-gnu
 
       - name: Assemble AppDir and build AppImage + tarball
         run: |
@@ -67,19 +67,19 @@ jobs:
             AppDir/usr/share/icons/hicolor/256x256/apps \
             AppDir/usr/share/icons/hicolor/scalable/apps
 
-          install -Dm755 target/x86_64-unknown-linux-gnu/release/ryliox AppDir/usr/bin/ryliox
-          install -Dm644 packaging/linux/ryliox.desktop AppDir/ryliox.desktop
-          install -Dm644 packaging/linux/ryliox.desktop AppDir/usr/share/applications/ryliox.desktop
-          install -Dm644 packaging/linux/ryliox.svg AppDir/usr/share/icons/hicolor/scalable/apps/ryliox.svg
+          install -Dm755 target/x86_64-unknown-linux-gnu/release/lyrabooks AppDir/usr/bin/lyrabooks
+          install -Dm644 packaging/linux/lyrabooks.desktop AppDir/lyrabooks.desktop
+          install -Dm644 packaging/linux/lyrabooks.desktop AppDir/usr/share/applications/lyrabooks.desktop
+          install -Dm644 packaging/linux/lyrabooks.svg AppDir/usr/share/icons/hicolor/scalable/apps/lyrabooks.svg
 
-          rsvg-convert -w 256 -h 256 packaging/linux/ryliox.svg -o AppDir/ryliox.png
-          cp AppDir/ryliox.png AppDir/.DirIcon
-          install -Dm644 AppDir/ryliox.png AppDir/usr/share/icons/hicolor/256x256/apps/ryliox.png
+          rsvg-convert -w 256 -h 256 packaging/linux/lyrabooks.svg -o AppDir/lyrabooks.png
+          cp AppDir/lyrabooks.png AppDir/.DirIcon
+          install -Dm644 AppDir/lyrabooks.png AppDir/usr/share/icons/hicolor/256x256/apps/lyrabooks.png
 
           cat > AppDir/AppRun <<'EOF'
           #!/usr/bin/env sh
           HERE="$(dirname "$(readlink -f "$0")")"
-          exec "$HERE/usr/bin/ryliox" "$@"
+          exec "$HERE/usr/bin/lyrabooks" "$@"
           EOF
           chmod +x AppDir/AppRun
 
@@ -88,20 +88,20 @@ jobs:
           chmod +x appimagetool-x86_64.AppImage
 
           ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool-x86_64.AppImage \
-            AppDir dist/Ryliox-linux-x86_64.AppImage
+            AppDir dist/LyraBooks-linux-x86_64.AppImage
 
-          mkdir -p dist/ryliox-linux-x86_64
-          install -Dm755 target/x86_64-unknown-linux-gnu/release/ryliox dist/ryliox-linux-x86_64/ryliox
-          cp README.md LICENSE packaging/linux/ryliox.desktop packaging/linux/ryliox.svg dist/ryliox-linux-x86_64/
-          tar -czf dist/Ryliox-linux-x86_64.tar.gz -C dist ryliox-linux-x86_64
+          mkdir -p dist/lyrabooks-linux-x86_64
+          install -Dm755 target/x86_64-unknown-linux-gnu/release/lyrabooks dist/lyrabooks-linux-x86_64/lyrabooks
+          cp README.md LICENSE packaging/linux/lyrabooks.desktop packaging/linux/lyrabooks.svg dist/lyrabooks-linux-x86_64/
+          tar -czf dist/LyraBooks-linux-x86_64.tar.gz -C dist lyrabooks-linux-x86_64
 
       - name: Upload Linux release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-linux
           path: |
-            dist/Ryliox-linux-x86_64.AppImage
-            dist/Ryliox-linux-x86_64.tar.gz
+            dist/LyraBooks-linux-x86_64.AppImage
+            dist/LyraBooks-linux-x86_64.tar.gz
           if-no-files-found: error
 
   package-macos:
@@ -128,36 +128,36 @@ jobs:
           key: release-macos-arm64
 
       - name: Build release binary
-        run: cargo build --release -p ryliox-app --target aarch64-apple-darwin
+        run: cargo build --release -p lyrabooks-app --target aarch64-apple-darwin
 
-      - name: Assemble Ryliox.app, DMG, and tarball
+      - name: Assemble LyraBooks.app, DMG, and tarball
         run: |
           VERSION="${{ github.event.inputs.version }}"
           if [ -z "$VERSION" ] && [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
           fi
 
-          mkdir -p dist/dmg-stage/Ryliox.app/Contents/MacOS dist/dmg-stage/Ryliox.app/Contents/Resources
-          cp target/aarch64-apple-darwin/release/ryliox dist/dmg-stage/Ryliox.app/Contents/MacOS/ryliox
-          chmod +x dist/dmg-stage/Ryliox.app/Contents/MacOS/ryliox
-          cp packaging/macos/Info.plist dist/dmg-stage/Ryliox.app/Contents/Info.plist
+          mkdir -p dist/dmg-stage/LyraBooks.app/Contents/MacOS dist/dmg-stage/LyraBooks.app/Contents/Resources
+          cp target/aarch64-apple-darwin/release/lyrabooks dist/dmg-stage/LyraBooks.app/Contents/MacOS/lyrabooks
+          chmod +x dist/dmg-stage/LyraBooks.app/Contents/MacOS/lyrabooks
+          cp packaging/macos/Info.plist dist/dmg-stage/LyraBooks.app/Contents/Info.plist
 
           if [ -n "$VERSION" ]; then
-            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" dist/dmg-stage/Ryliox.app/Contents/Info.plist
-            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" dist/dmg-stage/Ryliox.app/Contents/Info.plist
+            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" dist/dmg-stage/LyraBooks.app/Contents/Info.plist
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" dist/dmg-stage/LyraBooks.app/Contents/Info.plist
           fi
 
           ln -s /Applications dist/dmg-stage/Applications
-          hdiutil create -volname "Ryliox" -srcfolder dist/dmg-stage -ov -format UDZO dist/Ryliox-macos-arm64.dmg
-          tar -czf dist/Ryliox-macos-arm64.tar.gz -C dist/dmg-stage Ryliox.app
+          hdiutil create -volname "LyraBooks" -srcfolder dist/dmg-stage -ov -format UDZO dist/LyraBooks-macos-arm64.dmg
+          tar -czf dist/LyraBooks-macos-arm64.tar.gz -C dist/dmg-stage LyraBooks.app
 
       - name: Upload macOS release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-macos
           path: |
-            dist/Ryliox-macos-arm64.dmg
-            dist/Ryliox-macos-arm64.tar.gz
+            dist/LyraBooks-macos-arm64.dmg
+            dist/LyraBooks-macos-arm64.tar.gz
           if-no-files-found: error
 
   package-windows:
@@ -188,25 +188,25 @@ jobs:
           key: release-windows-x86_64
 
       - name: Build release binary
-        run: cargo build --release -p ryliox-app --target x86_64-pc-windows-msvc
+        run: cargo build --release -p lyrabooks-app --target x86_64-pc-windows-msvc
 
       - name: Package Windows executable and zip archive
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path "dist\ryliox-windows-x86_64" -Force | Out-Null
-          Copy-Item "target\x86_64-pc-windows-msvc\release\ryliox.exe" "dist\ryliox-windows-x86_64.exe" -Force
-          Copy-Item "target\x86_64-pc-windows-msvc\release\ryliox.exe" "dist\ryliox-windows-x86_64\ryliox.exe" -Force
-          Copy-Item "README.md" "dist\ryliox-windows-x86_64\README.md" -Force
-          Copy-Item "LICENSE" "dist\ryliox-windows-x86_64\LICENSE" -Force
-          Compress-Archive -Path "dist\ryliox-windows-x86_64" -DestinationPath "dist\Ryliox-windows-x86_64.zip" -Force
+          New-Item -ItemType Directory -Path "dist\lyrabooks-windows-x86_64" -Force | Out-Null
+          Copy-Item "target\x86_64-pc-windows-msvc\release\lyrabooks.exe" "dist\lyrabooks-windows-x86_64.exe" -Force
+          Copy-Item "target\x86_64-pc-windows-msvc\release\lyrabooks.exe" "dist\lyrabooks-windows-x86_64\lyrabooks.exe" -Force
+          Copy-Item "README.md" "dist\lyrabooks-windows-x86_64\README.md" -Force
+          Copy-Item "LICENSE" "dist\lyrabooks-windows-x86_64\LICENSE" -Force
+          Compress-Archive -Path "dist\lyrabooks-windows-x86_64" -DestinationPath "dist\LyraBooks-windows-x86_64.zip" -Force
 
       - name: Upload Windows release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-windows
           path: |
-            dist/ryliox-windows-x86_64.exe
-            dist/Ryliox-windows-x86_64.zip
+            dist/lyrabooks-windows-x86_64.exe
+            dist/LyraBooks-windows-x86_64.zip
           if-no-files-found: error
 
   publish-release:

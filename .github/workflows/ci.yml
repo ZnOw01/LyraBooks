@@ -52,21 +52,21 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Build release binary
-        run: cargo build --release -p ryliox-app
+        run: cargo build --release -p lyrabooks-app
 
       - name: Run headless scene and script smoke checks
         run: |
           TEST_RUN_DIR="$(mktemp -d)"
           export HOME="$TEST_RUN_DIR/home"
-          export RYLIOX_PATHS__DATA_DIR="$TEST_RUN_DIR/data"
-          export RYLIOX_PATHS__OUTPUT_DIR="$TEST_RUN_DIR/output"
-          mkdir -p "$HOME" "$RYLIOX_PATHS__DATA_DIR" "$RYLIOX_PATHS__OUTPUT_DIR" "$TEST_RUN_DIR/snaps"
+          export LYRABOOKS_PATHS__DATA_DIR="$TEST_RUN_DIR/data"
+          export LYRABOOKS_PATHS__OUTPUT_DIR="$TEST_RUN_DIR/output"
+          mkdir -p "$HOME" "$LYRABOOKS_PATHS__DATA_DIR" "$LYRABOOKS_PATHS__OUTPUT_DIR" "$TEST_RUN_DIR/snaps"
 
-          ./target/release/ryliox --list-scenes
-          ./target/release/ryliox --scene session-empty --size 1280x820 --scale 2 --settle \
+          ./target/release/lyrabooks --list-scenes
+          ./target/release/lyrabooks --scene session-empty --size 1280x820 --scale 2 --settle \
             --snap "$TEST_RUN_DIR/snaps/session-empty.png" \
             --tree "$TEST_RUN_DIR/snaps/session-empty.json"
-          ./target/release/ryliox --scene session-empty --script scripts/e2e_flow.json \
+          ./target/release/lyrabooks --scene session-empty --script scripts/e2e_flow.json \
             --size 1280x820 --scale 2 --settle \
             --snap "$TEST_RUN_DIR/snaps/e2e-end.png" \
             --tree "$TEST_RUN_DIR/snaps/e2e-end.json"
@@ -85,16 +85,16 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            artifact: ryliox-linux-x86_64
-            bin_path: target/release/ryliox
+            artifact: lyrabooks-linux-x86_64
+            bin_path: target/release/lyrabooks
           - os: macos-latest
             target: aarch64-apple-darwin
-            artifact: ryliox-macos-arm64
-            bin_path: target/release/ryliox
+            artifact: lyrabooks-macos-arm64
+            bin_path: target/release/lyrabooks
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            artifact: ryliox-windows-x86_64
-            bin_path: target/release/ryliox.exe
+            artifact: lyrabooks-windows-x86_64
+            bin_path: target/release/lyrabooks.exe
 
     steps:
       - name: Checkout repository
@@ -160,7 +160,7 @@ jobs:
         run: |
           if (-not $env:CARGO_HOME) { $env:CARGO_HOME = Join-Path $env:USERPROFILE ".cargo" }
           if (-not $env:RUSTUP_HOME) { $env:RUSTUP_HOME = Join-Path $env:USERPROFILE ".rustup" }
-          $tmpHome = Join-Path $env:RUNNER_TEMP ("ryliox-home-" + [System.Guid]::NewGuid().ToString("N"))
+          $tmpHome = Join-Path $env:RUNNER_TEMP ("lyrabooks-home-" + [System.Guid]::NewGuid().ToString("N"))
           $appData = Join-Path $tmpHome "AppData\Roaming"
           $localAppData = Join-Path $tmpHome "AppData\Local"
           New-Item -ItemType Directory -Path $tmpHome, $appData, $localAppData -Force | Out-Null
@@ -171,7 +171,7 @@ jobs:
           cargo test --workspace
 
       - name: Build release binary
-        run: cargo build --release -p ryliox-app
+        run: cargo build --release -p lyrabooks-app
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4

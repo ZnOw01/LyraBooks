@@ -16,20 +16,20 @@ Prebuilt binaries and installers are built in [`.github/workflows/release.yml`](
 
 | Platform | Architecture | Artifacts |
 | --- | --- | --- |
-| **Linux** | `x86_64` | `Ryliox-linux-x86_64.AppImage`, `Ryliox-linux-x86_64.tar.gz` |
-| **macOS** | `arm64` (Apple Silicon) | `Ryliox-macos-arm64.dmg` (`Ryliox.app`), `Ryliox-macos-arm64.tar.gz` |
-| **Windows** | `x86_64` | `ryliox-windows-x86_64.exe`, `Ryliox-windows-x86_64.zip` |
+| **Linux** | `x86_64` | `LyraBooks-linux-x86_64.AppImage`, `LyraBooks-linux-x86_64.tar.gz` |
+| **macOS** | `arm64` (Apple Silicon) | `LyraBooks-macos-arm64.dmg` (`LyraBooks.app`), `LyraBooks-macos-arm64.tar.gz` |
+| **Windows** | `x86_64` | `lyrabooks-windows-x86_64.exe`, `LyraBooks-windows-x86_64.zip` |
 
 ## Features
 
 - **Native GPU-rendered UI**: Built on `anomalyco/rune` (`wgpu` over Vulkan on Linux, Metal on macOS, D3D12 on Windows) with OKLCH light, dark, and system themes plus keyboard shortcuts (`Ctrl/Cmd+K`, `?` or `Ctrl/Cmd+/`, `Esc`).
 - **EPUB 3 export**: Reflowable `.epub` packaging with uncompressed `mimetype` first, `META-INF/container.xml`, OPF 3.0 `content.opf`, `toc.ncx`, `nav.xhtml`, SVG-to-`<img>` conversion, CSS `content:url()` inlining, and cross-file `#fragment` resolution.
 - **Pure-Rust Typst PDF export**: Print-quality single-book (`pdf`) and per-chapter (`pdf-chapters`) exports rendered in-process via `typst`, `typst-pdf`, and `typst-assets` with a sandboxed `TypstWorld` and zero external runtime tools.
-- **Encrypted session vault**: SQLite cookie storage (`data/session.sqlite3`) encrypted with AES-256-GCM (`aesgcm:v1:`), key rotation (`RYLIOX_SESSION__OLD_ENCRYPTION_KEYS`), and transparent migration from legacy `fernet:v1:` rows and `data/cookies.json`.
+- **Encrypted session vault**: SQLite cookie storage (`data/session.sqlite3`) encrypted with AES-256-GCM (`aesgcm:v1:`), key rotation (`LYRABOOKS_SESSION__OLD_ENCRYPTION_KEYS`), and transparent migration from legacy `fernet:v1:` rows and `data/cookies.json`.
 - **O'Reilly V2 API & TLS impersonation**: Browser TLS/HTTP2 fingerprint impersonation via `wreq` and `wreq-util`, SSRF allowlist and redirect validation, rate limiting, and explicit 403 classification (`auth_required`, `upstream_blocked`, `session_rejected`).
 - **Persistent download queue**: SQLite-backed job queue (`data/download_jobs.sqlite3`) with live progress updates, per-job cancellation, and automatic recovery of interrupted jobs across restarts.
 - **Internationalization (`es` / `en`)**: Compile-time embedded localization catalogs with verified recursive key parity, pluralization, and `ErrorCode` translation.
-- **Containment & audit integrity**: Output directories and `.ryliox-staging` publications confined under `OUTPUT_ROOT`, paired with a redacting HMAC-SHA256 hash-chained `audit.log`.
+- **Containment & audit integrity**: Output directories and `.lyrabooks-staging` publications confined under `OUTPUT_ROOT`, paired with a redacting HMAC-SHA256 hash-chained `audit.log`.
 
 ## Building from Source
 
@@ -54,11 +54,11 @@ Platform-specific native build tools (required by `btls-sys` for `wreq` and desk
 ```bash
 git clone -b LyraBooks https://github.com/ZnOw01/LyraBooks.git
 cd LyraBooks
-cargo build --release -p ryliox-app
-cargo run --release -p ryliox-app
+cargo build --release -p lyrabooks-app
+cargo run --release -p lyrabooks-app
 ```
 
-The release binary is written to `target/release/ryliox` (`target\release\ryliox.exe` on Windows).
+The release binary is written to `target/release/lyrabooks` (`target\release\lyrabooks.exe` on Windows).
 
 ## Cookie Setup
 
@@ -72,50 +72,50 @@ Use a full browser cookie export rather than `document.cookie`, which cannot acc
 
 ## Architecture
 
-LyraBooks is structured as a six-crate Cargo workspace (retaining the internal `ryliox-*` crate names, `ryliox` binary, and `RYLIOX_*` configuration prefix for backward compatibility). Core, API, export, queue, and localization crates have no dependency on `rune`.
+LyraBooks is structured as a six-crate Cargo workspace. Core, API, export, queue, and localization crates have no dependency on `rune`.
 
 ```text
-ryliox-core   (config, ErrorCode, validators, OutputGuard, AuditLogger, SessionStore, DownloadJobRepository)
+lyrabooks-core   (config, ErrorCode, validators, OutputGuard, AuditLogger, SessionStore, DownloadJobRepository)
    ▲            ▲            ▲
    │            │            │
-ryliox-api   ryliox-export  ryliox-i18n
+lyrabooks-api   lyrabooks-export  lyrabooks-i18n
    ▲            ▲            ▲
    └─────┬──────┘            │
          │                   │
-    ryliox-queue             │
+    lyrabooks-queue             │
          ▲                   │
          └─────────┬─────────┘
                    │
-              ryliox-app     (Rune desktop binary + OKLCH theme + headless scenes & scripted harness)
+              lyrabooks-app     (Rune desktop binary + OKLCH theme + headless scenes & scripted harness)
 ```
 
 | Crate | Responsibility |
 | --- | --- |
-| `ryliox-core` | `.env` / `RYLIOX_*` config, `ErrorCode` taxonomy, ISBN/URL/path validators, atomic `OutputGuard`, HMAC-SHA256 `AuditLogger`, AES-256-GCM + Fernet-migrating `SessionStore`, and SQLite `DownloadJobRepository` |
-| `ryliox-api` | `UpstreamTransport` (`WreqTransport` for production Akamai TLS/HTTP2 impersonation, `ReqwestTransport` for local tests), SSRF allowlist & redirect guard, rate limiter, 403 classifier, and `Auth` / `Book` / `Chapters` / `Assets` services |
-| `ryliox-export` | `HtmlProcessor`, `EpubGenerator` (EPUB 3 packaging and global `#fragment` resolution), and `PdfGenerator` (`typst` + `typst-pdf` + `typst-assets` sandboxed `TypstWorld`) |
-| `ryliox-queue` | `DownloadOrchestrator` and `DownloadQueueService` with separate user-cancel and graceful-shutdown signals, startup `requeue_inflight` recovery, and progress notifications |
-| `ryliox-i18n` | Embedded `en.json` and `es.json` catalogs, variable interpolation, pluralization, and localized error messages |
-| `ryliox-app` | Native `rune` + `rune-kit` desktop binary (`ryliox`), OKLCH theme, preferences persistence, and deterministic headless `--scene` / `--script` verification |
+| `lyrabooks-core` | `.env` / `LYRABOOKS_*` config, `ErrorCode` taxonomy, ISBN/URL/path validators, atomic `OutputGuard`, HMAC-SHA256 `AuditLogger`, AES-256-GCM + Fernet-migrating `SessionStore`, and SQLite `DownloadJobRepository` |
+| `lyrabooks-api` | `UpstreamTransport` (`WreqTransport` for production Akamai TLS/HTTP2 impersonation, `ReqwestTransport` for local tests), SSRF allowlist & redirect guard, rate limiter, 403 classifier, and `Auth` / `Book` / `Chapters` / `Assets` services |
+| `lyrabooks-export` | `HtmlProcessor`, `EpubGenerator` (EPUB 3 packaging and global `#fragment` resolution), and `PdfGenerator` (`typst` + `typst-pdf` + `typst-assets` sandboxed `TypstWorld`) |
+| `lyrabooks-queue` | `DownloadOrchestrator` and `DownloadQueueService` with separate user-cancel and graceful-shutdown signals, startup `requeue_inflight` recovery, and progress notifications |
+| `lyrabooks-i18n` | Embedded `en.json` and `es.json` catalogs, variable interpolation, pluralization, and localized error messages |
+| `lyrabooks-app` | Native `rune` + `rune-kit` desktop binary (`lyrabooks`), OKLCH theme, preferences persistence, and deterministic headless `--scene` / `--script` verification |
 
 ## Configuration
 
-Settings load from `.env` (via `dotenvy`) and process environment variables using [`.env.example`](.env.example) as a baseline. Both flat names and structured `RYLIOX_<GROUP>__<FIELD>` keys are supported:
+Settings load from `.env` (via `dotenvy`) and process environment variables using [`.env.example`](.env.example) as a baseline. Both flat names and structured `LYRABOOKS_<GROUP>__<FIELD>` keys are supported:
 
 | Group | Variables | Notes |
 | --- | --- | --- |
 | Environment | `ENVIRONMENT` | `development`, `production`, or `test` |
 | Paths | `OUTPUT_DIR`, `OUTPUT_ROOT`, `DATA_DIR`, `SESSION_DB_FILE`, `COOKIES_FILE` | Downloads and folder picker targets are confined under `OUTPUT_ROOT` |
-| Keys | `SESSION_ENCRYPTION_KEY`, `RYLIOX_SESSION__ENCRYPTION_KEY_FILE`, `RYLIOX_SESSION__OLD_ENCRYPTION_KEYS`, `AUDIT_HMAC_KEY` | Outside `production`, keys are generated once (`0600`) in the OS user config directory (`ryliox/`) |
+| Keys | `SESSION_ENCRYPTION_KEY`, `LYRABOOKS_SESSION__ENCRYPTION_KEY_FILE`, `LYRABOOKS_SESSION__OLD_ENCRYPTION_KEYS`, `AUDIT_HMAC_KEY` | Outside `production`, keys are generated once (`0600`) in the OS user config directory (`lyrabooks/`) |
 | HTTP | `BASE_URL`, `IMPERSONATE`, `REQUEST_DELAY`, `REQUEST_TIMEOUT`, `REQUEST_RETRIES`, `REQUEST_TIMEOUT_SECONDS` | `IMPERSONATE=chrome` preserves Akamai-compatible browser TLS/HTTP2 fingerprints |
-| Queue & Cache | `RYLIOX_QUEUE__MAX_QUEUED_JOBS`, `RYLIOX_QUEUE__TERMINAL_JOB_RETENTION`, `CACHE_MAXSIZE_*`, `CACHE_TTL_*` | Queue limits, terminal retention, and in-memory TTL caches |
+| Queue & Cache | `LYRABOOKS_QUEUE__MAX_QUEUED_JOBS`, `LYRABOOKS_QUEUE__TERMINAL_JOB_RETENTION`, `CACHE_MAXSIZE_*`, `CACHE_TTL_*` | Queue limits, terminal retention, and in-memory TTL caches |
 | Audit & Logs | `AUDIT_ENABLED`, `AUDIT_LOG_FILE`, `AUDIT_RETENTION_DAYS`, `AUDIT_FSYNC_ENABLED`, `LOG_LEVEL`, `RUST_LOG` | Hash-chained audit log and `tracing` filter |
 
 ## Security Notes
 
 - **Redaction**: Session cookies (`orm-jwt`, `orm-rt`, `_abck`, `bm_*`) and sensitive keys are redacted across `Debug` output, `tracing` logs, error traces, and `audit.log`.
 - **Fail-closed production startup**: `ENVIRONMENT=production` refuses to start if explicit `SESSION_ENCRYPTION_KEY` (or `_FILE`) or `AUDIT_HMAC_KEY` (or `_FILE`) is absent.
-- **Filesystem containment**: Staging directories (`.ryliox-staging/<job_id>`), chapter outputs, and atomic publication paths validate containment under `OUTPUT_ROOT` and reject path traversal or symlink escapes.
+- **Filesystem containment**: Staging directories (`.lyrabooks-staging/<job_id>`), chapter outputs, and atomic publication paths validate containment under `OUTPUT_ROOT` and reject path traversal or symlink escapes.
 - **Akamai 403 classification**: Missing `orm-jwt`/`orm-rt` yields `auth_required`; HTML `"Access Denied"` blocks with an active session yield `upstream_blocked` without retrying; Akamai-only `_abck`/`bm_*` responses are never persisted into an empty session store.
 
 ## Verification & Headless UI Checks
@@ -127,20 +127,20 @@ Always run tests and headless scenes against isolated temporary directories so l
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" HOME="$(mktemp -d)" cargo test --workspace
-cargo build --release -p ryliox-app
+cargo build --release -p lyrabooks-app
 
 # Headless scenes and scripted E2E flow
 TEST_RUN_DIR=$(mktemp -d)
 export HOME="$TEST_RUN_DIR/home"
-export RYLIOX_PATHS__DATA_DIR="$TEST_RUN_DIR/data"
-export RYLIOX_PATHS__OUTPUT_DIR="$TEST_RUN_DIR/output"
-mkdir -p "$HOME" "$RYLIOX_PATHS__DATA_DIR" "$RYLIOX_PATHS__OUTPUT_DIR" "$TEST_RUN_DIR/snaps"
+export LYRABOOKS_PATHS__DATA_DIR="$TEST_RUN_DIR/data"
+export LYRABOOKS_PATHS__OUTPUT_DIR="$TEST_RUN_DIR/output"
+mkdir -p "$HOME" "$LYRABOOKS_PATHS__DATA_DIR" "$LYRABOOKS_PATHS__OUTPUT_DIR" "$TEST_RUN_DIR/snaps"
 
-./target/release/ryliox --list-scenes
-./target/release/ryliox --scene session-empty --size 1280x820 --scale 2 --settle \
+./target/release/lyrabooks --list-scenes
+./target/release/lyrabooks --scene session-empty --size 1280x820 --scale 2 --settle \
   --snap "$TEST_RUN_DIR/snaps/session-empty.png" \
   --tree "$TEST_RUN_DIR/snaps/session-empty.json"
-./target/release/ryliox --scene session-empty --script scripts/e2e_flow.json \
+./target/release/lyrabooks --scene session-empty --script scripts/e2e_flow.json \
   --size 1280x820 --scale 2 --settle \
   --snap "$TEST_RUN_DIR/snaps/e2e-end.png" \
   --tree "$TEST_RUN_DIR/snaps/e2e-end.json"
@@ -156,12 +156,12 @@ LyraBooks/
 ├── Cargo.lock                 Locked dependency graph
 ├── .env.example               Environment configuration template
 ├── crates/
-│   ├── ryliox-core/           Config, errors, crypto, SQLite stores, audit, OutputGuard
-│   ├── ryliox-api/            O'Reilly V2 API client, wreq transport, SSRF & 403 guards
-│   ├── ryliox-export/         HTML processor, EPUB 3 builder, Typst PDF generator
-│   ├── ryliox-queue/          Download orchestrator and persistent SQLite queue worker
-│   ├── ryliox-i18n/           Embedded es/en catalogs and error translator
-│   └── ryliox-app/            Native Rune desktop app, views, OKLCH theme, headless scenes
+│   ├── lyrabooks-core/           Config, errors, crypto, SQLite stores, audit, OutputGuard
+│   ├── lyrabooks-api/            O'Reilly V2 API client, wreq transport, SSRF & 403 guards
+│   ├── lyrabooks-export/         HTML processor, EPUB 3 builder, Typst PDF generator
+│   ├── lyrabooks-queue/          Download orchestrator and persistent SQLite queue worker
+│   ├── lyrabooks-i18n/           Embedded es/en catalogs and error translator
+│   └── lyrabooks-app/            Native Rune desktop app, views, OKLCH theme, headless scenes
 ├── packaging/
 │   ├── linux/                 Desktop entry and SVG application icon for AppImage builds
 │   └── macos/                 macOS application bundle Info.plist

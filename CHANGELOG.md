@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to LyraBooks (formerly Ryliox) are documented in this file. The format follows
+All notable changes to LyraBooks are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/).
 
@@ -8,27 +8,27 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [3.0.0] - 2026-12-05
 
-Complete port of LyraBooks (formerly Ryliox) from the legacy
+Complete port of LyraBooks from the legacy
 Python/FastAPI/Astro stack to a native, GPU-rendered Rust desktop application
 powered by [`anomalyco/rune`](https://github.com/anomalyco/rune).
 
 ### Added
 - **Six-crate Rust workspace** (`edition = "2024"`, `resolver = "3"`):
-  - `ryliox-core`: typed `.env` / `RYLIOX_*` configuration, `ErrorCode` taxonomy, ISBN/URL/filename validators, atomic `OutputGuard`, HMAC-SHA256 hash-chained `AuditLogger`, encrypted `SessionStore`, and SQLite `DownloadJobRepository`.
-  - `ryliox-api`: `UpstreamTransport` trait (`WreqTransport` with browser TLS/HTTP2 impersonation via `wreq` + `wreq-util`, plus `ReqwestTransport` for local mock tests), SSRF allowlist and redirect guard, rate limiter, Akamai 403 classifier, and `Auth`, `Book`, `Chapters`, and `Assets` services.
-  - `ryliox-export`: `HtmlProcessor`, `EpubGenerator` (EPUB 3 packaging with uncompressed `mimetype` first, OPF 3.0, `toc.ncx`, `nav.xhtml`, and global `#fragment` resolution), and pure-Rust `PdfGenerator` (`typst` + `typst-pdf` + `typst-assets`) with a sandboxed `TypstWorld`, syntax escaping, missing-image fallbacks, and both single-file (`pdf`) and per-chapter (`pdf-chapters`) export modes.
-  - `ryliox-queue`: `DownloadOrchestrator` and `DownloadQueueService` with separate user-cancellation and graceful-shutdown signals, startup `requeue_inflight` recovery, atomic job claiming, and live progress updates.
-  - `ryliox-i18n`: compile-time embedded `es.json` and `en.json` catalogs with recursive key parity tests, variable interpolation, pluralization, and `ErrorCode` translation.
-  - `ryliox-app`: native `rune` + `rune-kit` desktop binary (`ryliox`) with OKLCH light/dark/system themes, two-column workspace, and persistent desktop preferences.
+  - `lyrabooks-core`: typed `.env` / `LYRABOOKS_*` configuration, `ErrorCode` taxonomy, ISBN/URL/filename validators, atomic `OutputGuard`, HMAC-SHA256 hash-chained `AuditLogger`, encrypted `SessionStore`, and SQLite `DownloadJobRepository`.
+  - `lyrabooks-api`: `UpstreamTransport` trait (`WreqTransport` with browser TLS/HTTP2 impersonation via `wreq` + `wreq-util`, plus `ReqwestTransport` for local mock tests), SSRF allowlist and redirect guard, rate limiter, Akamai 403 classifier, and `Auth`, `Book`, `Chapters`, and `Assets` services.
+  - `lyrabooks-export`: `HtmlProcessor`, `EpubGenerator` (EPUB 3 packaging with uncompressed `mimetype` first, OPF 3.0, `toc.ncx`, `nav.xhtml`, and global `#fragment` resolution), and pure-Rust `PdfGenerator` (`typst` + `typst-pdf` + `typst-assets`) with a sandboxed `TypstWorld`, syntax escaping, missing-image fallbacks, and both single-file (`pdf`) and per-chapter (`pdf-chapters`) export modes.
+  - `lyrabooks-queue`: `DownloadOrchestrator` and `DownloadQueueService` with separate user-cancellation and graceful-shutdown signals, startup `requeue_inflight` recovery, atomic job claiming, and live progress updates.
+  - `lyrabooks-i18n`: compile-time embedded `es.json` and `en.json` catalogs with recursive key parity tests, variable interpolation, pluralization, and `ErrorCode` translation.
+  - `lyrabooks-app`: native `rune` + `rune-kit` desktop binary (`lyrabooks`) with OKLCH light/dark/system themes, two-column workspace, and persistent desktop preferences.
 - **Headless verification harness**: deterministic offline `--scene` fixtures (`session-empty`, `search-results`, `chapters-pdf`, `queue-active`, `settings-open`, `lang-en`, `lang-es`), scripted E2E flow (`scripts/e2e_flow.json`), and in-process `rune::Runtime` UI/accessibility tests guarded by `rune::is_headless()`.
 - **Multi-platform CI and release packaging**:
   - `.github/workflows/ci.yml`: Linux `cargo fmt --check`, strict `cargo clippy --workspace --all-targets -- -D warnings`, headless `--scene`/`--script` smoke verification, and a 3-OS build and test matrix (`ubuntu-latest`, `macos-latest`, `windows-latest`) uploading per-OS binaries.
-  - `.github/workflows/release.yml` and `packaging/`: automated `v*` tag and on-demand `workflow_dispatch` builds producing Linux `.AppImage` + `.tar.gz`, macOS `Ryliox.app` `.dmg` + `.tar.gz`, and Windows `.exe` + `.zip` release bundles.
+  - `.github/workflows/release.yml` and `packaging/`: automated `v*` tag and on-demand `workflow_dispatch` builds producing Linux `.AppImage` + `.tar.gz`, macOS `LyraBooks.app` `.dmg` + `.tar.gz`, and Windows `.exe` + `.zip` release bundles.
 
 ### Changed
 - **Primary cookie vault cipher**: upgraded primary SQLite cookie encryption to AES-256-GCM (`aesgcm:v1:`), while preserving transparent decryption and in-place re-encryption of legacy Python `fernet:v1:` rows and `cookies.json` imports.
 - **PDF rendering engine**: replaced external WeasyPrint / GTK3 runtime dependencies with in-process pure-Rust Typst rendering (`typst` + `typst-pdf` + `typst-assets`).
-- **Application delivery**: replaced the local FastAPI HTTP server and browser frontend with a single native desktop binary (`ryliox`).
+- **Application delivery**: replaced the local FastAPI HTTP server and browser frontend with a single native desktop binary (`lyrabooks`).
 
 ### Security
 - Enforced strict redaction of session cookies and sensitive keys across `Debug` implementations, `tracing` logs, error trace files, and `audit.log`.
@@ -92,8 +92,8 @@ powered by [`anomalyco/rune`](https://github.com/anomalyco/rune).
   and the app then crashed at import because comma-separated host lists were
   not accepted.
 - `.env` and the documented variables (`PORT`, `LOG_LEVEL`, `DATA_DIR`,
-  `REQUEST_DELAY`, `RATE_LIMIT_MAX_REQUESTS`, `RYLIOX_QUEUE__*`,
-  `RYLIOX_CACHE__*`, …) now take effect. Generic names such as `TIMEOUT`,
+  `REQUEST_DELAY`, `RATE_LIMIT_MAX_REQUESTS`, `LYRABOOKS_QUEUE__*`,
+  `LYRABOOKS_CACHE__*`, …) now take effect. Generic names such as `TIMEOUT`,
   `LEVEL` or `ENABLED` no longer change settings.
 - Every state file, the audit log included, follows `DATA_DIR`.
 - The launcher no longer deletes the download queue on start, and it starts

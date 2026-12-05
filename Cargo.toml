@@ -1,12 +1,12 @@
 [workspace]
 resolver = "3"
 members = [
-  "crates/ryliox-core",
-  "crates/ryliox-api",
-  "crates/ryliox-export",
-  "crates/ryliox-queue",
-  "crates/ryliox-i18n",
-  "crates/ryliox-app",
+  "crates/lyrabooks-core",
+  "crates/lyrabooks-api",
+  "crates/lyrabooks-export",
+  "crates/lyrabooks-queue",
+  "crates/lyrabooks-i18n",
+  "crates/lyrabooks-app",
 ]
 
 [workspace.package]
@@ -22,11 +22,11 @@ opt-level = 2
 
 [workspace.dependencies]
 # Internal workspace crates
-ryliox-core = { path = "crates/ryliox-core" }
-ryliox-api = { path = "crates/ryliox-api" }
-ryliox-export = { path = "crates/ryliox-export" }
-ryliox-queue = { path = "crates/ryliox-queue" }
-ryliox-i18n = { path = "crates/ryliox-i18n" }
+lyrabooks-core = { path = "crates/lyrabooks-core" }
+lyrabooks-api = { path = "crates/lyrabooks-api" }
+lyrabooks-export = { path = "crates/lyrabooks-export" }
+lyrabooks-queue = { path = "crates/lyrabooks-queue" }
+lyrabooks-i18n = { path = "crates/lyrabooks-i18n" }
 
 # Rune UI framework (pinned to anomalyco/rune)
 rune = { git = "https://github.com/anomalyco/rune", rev = "defc077601d283ff8b424bfdcdba3027d633329f", features = ["native-file-dialog", "tooling"] }

@@ -3304,6 +3304,139 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
+name = "lyrabooks-api"
+version = "3.0.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "base64 0.23.1",
+ "bytes",
+ "chrono",
+ "lyrabooks-core",
+ "parking_lot 0.13.0",
+ "percent-encoding",
+ "regex",
+ "reqwest",
+ "scraper",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "wiremock",
+ "wreq",
+ "wreq-util",
+]
+
+[[package]]
+name = "lyrabooks-app"
+version = "3.0.0"
+dependencies = [
+ "chrono",
+ "dirs",
+ "image",
+ "lyrabooks-api",
+ "lyrabooks-core",
+ "lyrabooks-export",
+ "lyrabooks-i18n",
+ "lyrabooks-queue",
+ "parking_lot 0.13.0",
+ "rune",
+ "rune-kit",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+]
+
+[[package]]
+name = "lyrabooks-core"
+version = "3.0.0"
+dependencies = [
+ "aes",
+ "aes-gcm",
+ "base64 0.23.1",
+ "cbc",
+ "chrono",
+ "dirs",
+ "dotenvy",
+ "hmac",
+ "parking_lot 0.13.0",
+ "percent-encoding",
+ "regex",
+ "rusqlite",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "unicode-normalization",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "lyrabooks-export"
+version = "3.0.0"
+dependencies = [
+ "chrono",
+ "image",
+ "lopdf",
+ "lyrabooks-core",
+ "percent-encoding",
+ "regex",
+ "scraper",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "typst",
+ "typst-assets",
+ "typst-pdf",
+ "url",
+ "uuid",
+ "zip",
+]
+
+[[package]]
+name = "lyrabooks-i18n"
+version = "3.0.0"
+dependencies = [
+ "lyrabooks-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "lyrabooks-queue"
+version = "3.0.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "lyrabooks-api",
+ "lyrabooks-core",
+ "lyrabooks-export",
+ "parking_lot 0.13.0",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+ "wiremock",
+]
+
+[[package]]
 name = "lzma-rust2"
 version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5559,139 +5692,6 @@ dependencies = [
  "unicode-ccc",
  "unicode-properties",
  "unicode-script",
-]
-
-[[package]]
-name = "ryliox-api"
-version = "3.0.0"
-dependencies = [
- "async-trait",
- "axum",
- "base64 0.23.1",
- "bytes",
- "chrono",
- "parking_lot 0.13.0",
- "percent-encoding",
- "regex",
- "reqwest",
- "ryliox-core",
- "scraper",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "url",
- "wiremock",
- "wreq",
- "wreq-util",
-]
-
-[[package]]
-name = "ryliox-app"
-version = "3.0.0"
-dependencies = [
- "chrono",
- "dirs",
- "image",
- "parking_lot 0.13.0",
- "rune",
- "rune-kit",
- "ryliox-api",
- "ryliox-core",
- "ryliox-export",
- "ryliox-i18n",
- "ryliox-queue",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "url",
-]
-
-[[package]]
-name = "ryliox-core"
-version = "3.0.0"
-dependencies = [
- "aes",
- "aes-gcm",
- "base64 0.23.1",
- "cbc",
- "chrono",
- "dirs",
- "dotenvy",
- "hmac",
- "parking_lot 0.13.0",
- "percent-encoding",
- "regex",
- "rusqlite",
- "rustix 1.1.6",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "unicode-normalization",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "ryliox-export"
-version = "3.0.0"
-dependencies = [
- "chrono",
- "image",
- "lopdf",
- "percent-encoding",
- "regex",
- "ryliox-core",
- "scraper",
- "serde",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "typst",
- "typst-assets",
- "typst-pdf",
- "url",
- "uuid",
- "zip",
-]
-
-[[package]]
-name = "ryliox-i18n"
-version = "3.0.0"
-dependencies = [
- "ryliox-core",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "ryliox-queue"
-version = "3.0.0"
-dependencies = [
- "axum",
- "chrono",
- "parking_lot 0.13.0",
- "rustix 1.1.6",
- "ryliox-api",
- "ryliox-core",
- "ryliox-export",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
- "wiremock",
 ]
 
 [[package]]

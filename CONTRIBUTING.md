@@ -37,21 +37,21 @@ LyraBooks is a cross-platform Rust workspace (`edition = "2024"`, `resolver = "3
 
 ## Data Safety & Public Repository Hygiene
 
-- **Isolate all test and debug runs:** Never execute tests, scripts, or experimental builds against the repository `data/` directory or your real OS user config directory. Use temporary `HOME`, `RYLIOX_PATHS__DATA_DIR`, and `RYLIOX_PATHS__OUTPUT_DIR` paths.
+- **Isolate all test and debug runs:** Never execute tests, scripts, or experimental builds against the repository `data/` directory or your real OS user config directory. Use temporary `HOME`, `LYRABOOKS_PATHS__DATA_DIR`, and `LYRABOOKS_PATHS__OUTPUT_DIR` paths.
 - **Public repository hygiene:** Never include real names, local home directory paths, usernames, machine names, session cookies, or private keys in source code, tests, fixtures, documentation, or commit messages.
 - **Security invariants:**
   - Plaintext session cookies must never appear in `Debug` output, logs, audit entries, or unencrypted SQLite columns.
-  - Output directories and `.ryliox-staging` paths must remain confined under `OUTPUT_ROOT`.
-  - Keep `crates/ryliox-i18n/locales/en.json` and `es.json` in 100% recursive key parity, including `_one` / `_other` plural pairs.
+  - Output directories and `.lyrabooks-staging` paths must remain confined under `OUTPUT_ROOT`.
+  - Keep `crates/lyrabooks-i18n/locales/en.json` and `es.json` in 100% recursive key parity, including `_one` / `_other` plural pairs.
 
 ## Workspace Layout
 
-- `crates/ryliox-core` — configuration, errors, validators, `OutputGuard`, `AuditLogger`, `SessionStore`, and `DownloadJobRepository`
-- `crates/ryliox-api` — O'Reilly V2 API client, `WreqTransport`, SSRF and 403 guards
-- `crates/ryliox-export` — HTML processor, EPUB 3 packager, and Typst PDF renderer
-- `crates/ryliox-queue` — download orchestrator and persistent SQLite queue worker
-- `crates/ryliox-i18n` — embedded `es` / `en` localization catalogs
-- `crates/ryliox-app` — native Rune desktop application (`ryliox`) and headless scenes
+- `crates/lyrabooks-core` — configuration, errors, validators, `OutputGuard`, `AuditLogger`, `SessionStore`, and `DownloadJobRepository`
+- `crates/lyrabooks-api` — O'Reilly V2 API client, `WreqTransport`, SSRF and 403 guards
+- `crates/lyrabooks-export` — HTML processor, EPUB 3 packager, and Typst PDF renderer
+- `crates/lyrabooks-queue` — download orchestrator and persistent SQLite queue worker
+- `crates/lyrabooks-i18n` — embedded `es` / `en` localization catalogs
+- `crates/lyrabooks-app` — native Rune desktop application (`lyrabooks`) and headless scenes
 - `packaging/` — Linux `.desktop`/`.svg` metadata and macOS `Info.plist` for release bundles
 
 ## Verification Workflow
@@ -63,7 +63,7 @@ Run all checks locally before opening a pull request:
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" HOME="$(mktemp -d)" cargo test --workspace
-cargo build --release -p ryliox-app
+cargo build --release -p lyrabooks-app
 ```
 
 ### Headless UI & Scene Verification
@@ -73,19 +73,19 @@ Validate Rune UI changes using offline `--scene` fixtures and `scripts/e2e_flow.
 ```bash
 TEST_RUN_DIR=$(mktemp -d)
 export HOME="$TEST_RUN_DIR/home"
-export RYLIOX_PATHS__DATA_DIR="$TEST_RUN_DIR/data"
-export RYLIOX_PATHS__OUTPUT_DIR="$TEST_RUN_DIR/output"
-mkdir -p "$HOME" "$RYLIOX_PATHS__DATA_DIR" "$RYLIOX_PATHS__OUTPUT_DIR" "$TEST_RUN_DIR/snaps"
+export LYRABOOKS_PATHS__DATA_DIR="$TEST_RUN_DIR/data"
+export LYRABOOKS_PATHS__OUTPUT_DIR="$TEST_RUN_DIR/output"
+mkdir -p "$HOME" "$LYRABOOKS_PATHS__DATA_DIR" "$LYRABOOKS_PATHS__OUTPUT_DIR" "$TEST_RUN_DIR/snaps"
 
-./target/release/ryliox --list-scenes
+./target/release/lyrabooks --list-scenes
 
 for scene in session-empty search-results chapters-pdf queue-active settings-open lang-en lang-es; do
-  ./target/release/ryliox --scene "$scene" --size 1280x820 --scale 2 --settle \
+  ./target/release/lyrabooks --scene "$scene" --size 1280x820 --scale 2 --settle \
     --snap "$TEST_RUN_DIR/snaps/${scene}.png" \
     --tree "$TEST_RUN_DIR/snaps/${scene}.json"
 done
 
-./target/release/ryliox --scene session-empty --script scripts/e2e_flow.json \
+./target/release/lyrabooks --scene session-empty --script scripts/e2e_flow.json \
   --size 1280x820 --scale 2 --settle \
   --snap "$TEST_RUN_DIR/snaps/e2e-end.png" \
   --tree "$TEST_RUN_DIR/snaps/e2e-end.json"
@@ -94,7 +94,7 @@ done
 ## CI & Release Workflows
 
 - **CI (`.github/workflows/ci.yml`):** Runs `cargo fmt --check`, strict `clippy`, and headless smoke checks on `ubuntu-latest`, plus a 3-OS `cargo test --workspace` and `cargo build --release` matrix (`ubuntu-latest`, `macos-latest`, `windows-latest`) that uploads per-OS build artifacts.
-- **Release (`.github/workflows/release.yml`):** Triggers on `v*` tags or manual `workflow_dispatch` runs to package Linux `.AppImage` + `.tar.gz`, macOS `Ryliox.app` `.dmg` + `.tar.gz`, and Windows `.exe` + `.zip` artifacts.
+- **Release (`.github/workflows/release.yml`):** Triggers on `v*` tags or manual `workflow_dispatch` runs to package Linux `.AppImage` + `.tar.gz`, macOS `LyraBooks.app` `.dmg` + `.tar.gz`, and Windows `.exe` + `.zip` artifacts.
 
 ## Pull Requests
 
