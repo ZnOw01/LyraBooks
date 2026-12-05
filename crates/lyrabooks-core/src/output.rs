@@ -271,7 +271,8 @@ impl OutputGuard {
         output_dir: &Path,
     ) -> LyraBooksResult<PathBuf> {
         let norm_out = self.normalize_under_root(output_dir)?;
-        let norm_staged = self.normalize_lexical(staged_book_dir)?;
+        let norm_staged =
+            self.resolve_under_root(staged_book_dir, ErrorCode::PathOutsideOutputDir)?;
         let (job_name, book_name) = parse_staged_book_parts(&norm_out, &norm_staged)?;
 
         let out_fd = self.open_under_root(&norm_out)?;
@@ -398,13 +399,7 @@ impl OutputGuard {
     /// traversal (`O_DIRECTORY | O_NOFOLLOW`) so symlinks are never followed.
     #[cfg(unix)]
     pub fn cleanup_staging_dir(&self, staging_dir: &Path) -> LyraBooksResult<()> {
-        let norm_staging = self.normalize_lexical(staging_dir)?;
-        if !norm_staging.starts_with(&self.authorized_root) {
-            return Err(LyraBooksError::new(
-                ErrorCode::PathOutsideOutputDir,
-                "Refusing to clean up staging path outside authorized root",
-            ));
-        }
+        let norm_staging = self.resolve_under_root(staging_dir, ErrorCode::PathOutsideOutputDir)?;
         let parent = norm_staging.parent().ok_or_else(|| {
             LyraBooksError::new(ErrorCode::InvalidOutputDir, "Invalid staging path")
         })?;
@@ -605,27 +600,10 @@ impl OutputGuard {
         Ok(out)
     }
 
-    #[cfg(unix)]
-    fn normalize_under_root(&self, path: &Path) -> LyraBooksResult<PathBuf> {
-        let norm = self.normalize_lexical(path)?;
-        if !norm.starts_with(&self.authorized_root) {
-            return Err(LyraBooksError::new(
-                ErrorCode::InvalidOutputDir,
-                format!(
-                    "Directory must be inside authorized output root: {}",
-                    self.authorized_root.display()
-                ),
-            ));
-        }
-        Ok(norm)
-    }
-
-    #[cfg(not(unix))]
     fn normalize_under_root(&self, path: &Path) -> LyraBooksResult<PathBuf> {
         self.resolve_under_root(path, ErrorCode::InvalidOutputDir)
     }
 
-    #[cfg(not(unix))]
     fn resolve_under_root(
         &self,
         path: &Path,
@@ -637,8 +615,9 @@ impl OutputGuard {
         }
 
         // Canonicalize the deepest existing ancestor that matches `self.authorized_root`
-        // so Windows verbatim (`\\?\`) and 8.3 short paths compare consistently without
-        // following symlinks inside `authorized_root`.
+        // so symlinked system parents (e.g. macOS `/var` -> `/private/var`) and Windows
+        // verbatim (`\\?\`) or 8.3 short paths compare consistently without following
+        // symlinks inside `authorized_root`.
         let mut prefix = norm.clone();
         loop {
             match fs::symlink_metadata(&prefix) {
@@ -1176,5 +1155,41 @@ mod tests {
         symlink(&outside, root.join(STAGING_DIRNAME)).unwrap();
         let st_err = guard.create_staging_dir(&root, "jobx").unwrap_err();
         assert_eq!(st_err.code, ErrorCode::InvalidOutputDir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn handles_symlinked_parent_above_authorized_root() {
+        let tmp = TempDir::new().unwrap();
+        let real_parent = tmp.path().join("private_var");
+        let alias_parent = tmp.path().join("var_alias");
+        fs::create_dir_all(&real_parent).unwrap();
+        symlink(&real_parent, &alias_parent).unwrap();
+
+        let root_via_alias = alias_parent.join("out");
+        let outside_via_alias = alias_parent.join("outside");
+        fs::create_dir_all(&root_via_alias).unwrap();
+        fs::create_dir_all(&outside_via_alias).unwrap();
+
+        let guard = OutputGuard::new(&root_via_alias).unwrap();
+        let sub = guard
+            .validate_output_dir(&root_via_alias.join("nested/books"))
+            .unwrap();
+        assert!(sub.starts_with(guard.authorized_root()));
+
+        let staging = guard.create_staging_dir(&root_via_alias, "job1").unwrap();
+        let staged_book = staging.join("rust-book");
+        fs::create_dir_all(&staged_book).unwrap();
+        fs::write(staged_book.join("book.epub"), b"ok").unwrap();
+        let published = guard
+            .publish_staged_dir(&staged_book, &root_via_alias)
+            .unwrap();
+        assert!(published.join("book.epub").exists());
+        guard.cleanup_staging_dir(&staging).unwrap();
+
+        let pub_err = guard
+            .publish_staged_dir(&outside_via_alias.join("book"), &root_via_alias)
+            .unwrap_err();
+        assert_eq!(pub_err.code, ErrorCode::PathOutsideOutputDir);
     }
 }

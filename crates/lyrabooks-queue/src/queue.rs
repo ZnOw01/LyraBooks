@@ -165,7 +165,8 @@ impl DownloadQueueService {
             &config.paths.download_queue_db,
             config.queue.terminal_job_retention,
         )?);
-        let worker_lock = WorkerLock::try_acquire(&config.paths.download_queue_db)?;
+        let worker_lock =
+            WorkerLock::try_acquire(&worker_lock_path(&config.paths.download_queue_db))?;
         repo.requeue_inflight()?;
 
         let initial_latest = repo.get_latest().ok().flatten();
@@ -748,4 +749,25 @@ fn write_error_trace(
     }
 
     Some(log_path)
+}
+
+/// Derive a dedicated sidecar lockfile path (`<db_path>.lock`) so locking does not
+/// acquire a mandatory byte-range lock on the SQLite database file itself on Windows.
+fn worker_lock_path(db_path: &Path) -> PathBuf {
+    let mut os = db_path.as_os_str().to_os_string();
+    os.push(".lock");
+    PathBuf::from(os)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_lock_uses_dedicated_sidecar_file() {
+        let db = Path::new("/tmp/data/download_jobs.sqlite3");
+        let lock = worker_lock_path(db);
+        assert_eq!(lock, PathBuf::from("/tmp/data/download_jobs.sqlite3.lock"));
+        assert_ne!(lock, db);
+    }
 }
