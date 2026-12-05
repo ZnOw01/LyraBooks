@@ -1,32 +1,10 @@
-# ─── Python ─────────────────────────────────────────────
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-*.egg-info/
-*.egg
-dist/
-build/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.hypothesis/
-.coverage
-.coverage.*
-htmlcov/
-coverage.xml
-.tox/
-.nox/
+# ─── Rust / Cargo ───────────────────────────────────────
+/target/
+**/*.rs.bk
+*.pdb
+# Note: Cargo.lock is intentionally tracked for this application workspace.
 
-# ─── Virtual envs ──────────────────────────────────────
-.venv/
-venv/
-env/
-.ENV/
-.python-version
-
-# ─── Secrets / env ─────────────────────────────────────
+# ─── Secrets / env ──────────────────────────────────────
 .env
 .env.*
 !.env.example
@@ -41,46 +19,47 @@ secrets.json.enc
 id_rsa*
 .gpg/
 
-# ─── Runtime data (regenerated on run) ──────────────────
+# ─── Runtime data & SQLite ──────────────────────────────
 .run/
+data/
 output/
 output-*/
-data/
 logs/
 *.sqlite
-*.sqlite-wal
-*.sqlite-shm
+*.sqlite-*
 *.sqlite3
-*.sqlite3-wal
-*.sqlite3-shm
-*.sqlite3-journal
+*.sqlite3-*
 *.db
-*.db-wal
-*.db-shm
-*.db-journal
-# ─── Downloads (user artifacts) ─────────────────────────
+*.db-*
+
+# ─── Generated book artifacts & logs ────────────────────
+*.log
+!logs/.gitkeep
 *.epub
 *.pdf
 *.mobi
 *.azw3
 
-# ─── Node / Frontend ────────────────────────────────────
+# ─── Legacy Python / JS / tooling leftovers ─────────────
+.venv/
+venv/
+env/
+.ENV/
+.python-version
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+.coverage.*
+htmlcov/
+dist/
+build/
 node_modules/
-frontend/node_modules/
-frontend/dist/
-frontend/.astro/
-frontend/.cache/
-.pnp.*
-.yarn/
-.yarn-integrity
-
-# ─── JS lockfiles at root (project is Python) ──────────
-package.json
-package-lock.json
-bun.lock
-bun.lockb
-yarn.lock
-pnpm-lock.yaml
+.astro/
 
 # ─── IDE / editors ──────────────────────────────────────
 .idea/
@@ -89,9 +68,6 @@ pnpm-lock.yaml
 *.swo
 *.swn
 *~
-.project
-.classpath
-.settings/
 
 # ─── Agent / assistant configs ──────────────────────────
 .opencode/
@@ -105,41 +81,14 @@ pnpm-lock.yaml
 .gemini/
 .copilot/
 .windsurf/
-# ─── CI / build artifacts ──────────────────────────────
-.tox/
-.molecule/
-.cache/
-pip-wheel-metadata/
 
-# ─── OS ─────────────────────────────────────────────────
+# ─── OS & misc ──────────────────────────────────────────
 .DS_Store
 Thumbs.db
 desktop.ini
 $RECYCLE.BIN/
-
-# ─── Misc tooling ───────────────────────────────────────
 epubcheck*/
 *.bak
 *.tmp
 *.orig
 *.rej
-.history/
-.idea_modules/
-out/
-
-# ─── Test runtime junk ─────────────────────────────────
-.codex_test_runtime_local/
-bun/
-playwright-report/
-test-results/
-.playwright/
-blob-report/
-
-# ─── Logs & reviews ─────────────────────────────────────
-*.log
-!logs/.gitkeep
-review_*.md
-review*.md
-*review*.md
-AUDITORIA_Y_PLAN.md
-docs/archive/

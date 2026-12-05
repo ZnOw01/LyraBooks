@@ -1,380 +1,181 @@
-<div align="center">
-
 # Ryliox
 
-**Your O'Reilly Learning library, yours to keep.**<br/>
-Export any book to EPUB 3 or PDF from a single, beautiful local web app.
+Native desktop exporter for O'Reilly Learning books to EPUB 3 and PDF, built with Rust and [`anomalyco/rune`](https://github.com/anomalyco/rune).
 
-[![CI](https://img.shields.io/github/actions/workflow/status/ZnOw01/Ryliox/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/ZnOw01/Ryliox/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-2.0.0-7C3AED?style=for-the-badge&logo=semver&logoColor=white)](https://github.com/ZnOw01/Ryliox/blob/main/CHANGELOG.md)
-[![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.13-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-backend-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![Astro + React](https://img.shields.io/badge/Astro_7_%2B_React_19-frontend-BC52EE?style=for-the-badge&logo=astro&logoColor=white)](https://astro.build/)
-[![Bun](https://img.shields.io/badge/Bun-1.3%2B-FBF0DF?style=for-the-badge&logo=bun&logoColor=black)](https://bun.sh/)
-[![Code style: Ruff](https://img.shields.io/badge/code_style-Ruff-D7FF64?style=for-the-badge&logo=ruff&logoColor=black)](https://docs.astral.sh/ruff/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-3DA639?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/ZnOw01/LyraBooks/ci.yml?branch=LyraBooks&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/ZnOw01/LyraBooks/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/actions/workflow/status/ZnOw01/LyraBooks/release.yml?style=for-the-badge&logo=githubactions&logoColor=white&label=Release)](https://github.com/ZnOw01/LyraBooks/actions/workflows/release.yml)
+[![Version](https://img.shields.io/badge/version-3.0.0-7C3AED?style=for-the-badge)](CHANGELOG.md)
+[![Rust](https://img.shields.io/badge/Rust-2024_Edition-DEA584?style=for-the-badge&logo=rust&logoColor=black)](https://www.rust-lang.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-3DA639?style=for-the-badge)](LICENSE)
 
-[Features](#features) ·
-[Quick Start](#quick-start) ·
-[Architecture](#architecture) ·
-[Configuration](#configuration) ·
-[Contributing](CONTRIBUTING.md) ·
-[Changelog](CHANGELOG.md)
+> **Disclaimer:** Ryliox is for personal and educational use only. By using it, you agree to the [O'Reilly Terms of Service](https://www.oreilly.com/terms/). The authors are not affiliated with O'Reilly Media and assume no liability for how the tool is used. Only export content you have legal access to.
 
-</div>
+## Supported Platforms & Release Artifacts
 
----
+Prebuilt binaries and installers are built in [`.github/workflows/release.yml`](.github/workflows/release.yml) on `v*` tags and manual `workflow_dispatch` runs:
 
-> [!CAUTION]
-> **Disclaimer — read before use.** Ryliox is for **personal and educational use only**. By using it, you agree to the [O'Reilly Terms of Service](https://www.oreilly.com/terms/). The authors are **not affiliated with O'Reilly Media** and assume no liability for how the tool is used. Only export content you have legal access to.
+| Platform | Architecture | Artifacts |
+| --- | --- | --- |
+| **Linux** | `x86_64` | `Ryliox-linux-x86_64.AppImage`, `Ryliox-linux-x86_64.tar.gz` |
+| **macOS** | `arm64` (Apple Silicon) | `Ryliox-macos-arm64.dmg` (`Ryliox.app`), `Ryliox-macos-arm64.tar.gz` |
+| **Windows** | `x86_64` | `ryliox-windows-x86_64.exe`, `Ryliox-windows-x86_64.zip` |
 
 ## Features
 
-| Feature | What you get |
+- **Native GPU-rendered UI**: Built on `anomalyco/rune` (`wgpu` over Vulkan on Linux, Metal on macOS, D3D12 on Windows) with OKLCH light, dark, and system themes plus keyboard shortcuts (`Ctrl/Cmd+K`, `?` or `Ctrl/Cmd+/`, `Esc`).
+- **EPUB 3 export**: Reflowable `.epub` packaging with uncompressed `mimetype` first, `META-INF/container.xml`, OPF 3.0 `content.opf`, `toc.ncx`, `nav.xhtml`, SVG-to-`<img>` conversion, CSS `content:url()` inlining, and cross-file `#fragment` resolution.
+- **Pure-Rust Typst PDF export**: Print-quality single-book (`pdf`) and per-chapter (`pdf-chapters`) exports rendered in-process via `typst`, `typst-pdf`, and `typst-assets` with a sandboxed `TypstWorld` and zero external runtime tools.
+- **Encrypted session vault**: SQLite cookie storage (`data/session.sqlite3`) encrypted with AES-256-GCM (`aesgcm:v1:`), key rotation (`RYLIOX_SESSION__OLD_ENCRYPTION_KEYS`), and transparent migration from legacy `fernet:v1:` rows and `data/cookies.json`.
+- **O'Reilly V2 API & TLS impersonation**: Browser TLS/HTTP2 fingerprint impersonation via `wreq` and `wreq-util`, SSRF allowlist and redirect validation, rate limiting, and explicit 403 classification (`auth_required`, `upstream_blocked`, `session_rejected`).
+- **Persistent download queue**: SQLite-backed job queue (`data/download_jobs.sqlite3`) with live progress updates, per-job cancellation, and automatic recovery of interrupted jobs across restarts.
+- **Internationalization (`es` / `en`)**: Compile-time embedded localization catalogs with verified recursive key parity, pluralization, and `ErrorCode` translation.
+- **Containment & audit integrity**: Output directories and `.ryliox-staging` publications confined under `OUTPUT_ROOT`, paired with a redacting HMAC-SHA256 hash-chained `audit.log`.
+
+## Building from Source
+
+### Prerequisites
+
+All platforms require a stable Rust toolchain (`edition = "2024"`):
+
+```bash
+rustup toolchain install stable --component rustfmt,clippy
+```
+
+Platform-specific native build tools (required by `btls-sys` for `wreq` and desktop windowing for `rune`):
+
+| Platform | Required tools & libraries |
 | --- | --- |
-| **EPUB 3 export** | Clean, reflowable e-books built with EbookLib |
-| **PDF export** | Print-quality rendering via WeasyPrint |
-| **Persistent download queue** | Jobs survive restarts — persisted in SQLite |
-| **Live progress** | Real-time status streamed with Server-Sent Events |
-| **Session vault** | Cookie-based auth, SQLite-first storage with Fernet encryption |
-| **Microkernel architecture** | Auth, book, chapters, assets, EPUB and PDF as plugins |
-| **OWASP-aware defaults** | Same-origin checks, security headers, CSP, rate limiting, audit logging with HMAC |
-| **Observability** | Prometheus metrics, health probes, typed Pydantic configuration |
-| **Internationalized UI** | i18next-powered Astro 7 + React 19 + Tailwind CSS 4 frontend |
-| **One-command Docker** | `docker compose up -d` and you're done |
-| **Full test matrix** | Unit, integration, contract, security, e2e, a11y and performance suites |
+| **Linux (Debian/Ubuntu)** | `clang`, `cmake`, `pkg-config`, `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`, `libxcursor-dev`, `libxi-dev`, `libxrandr-dev`, `libfontconfig1-dev`, `libdbus-1-dev`, `libgtk-3-dev`, `libvulkan1`, `mesa-vulkan-drivers` |
+| **macOS** | Xcode Command Line Tools, `cmake`, `llvm` (`brew install cmake llvm`) |
+| **Windows** | Visual Studio C++ Build Tools (MSVC), `cmake`, `llvm`, `nasm` (`choco install cmake llvm nasm -y`) |
 
-## Quick Start
-
-### Docker (recommended)
+### Build & Run
 
 ```bash
-git clone https://github.com/ZnOw01/Ryliox.git
-cd Ryliox
-docker compose up -d
+git clone -b LyraBooks https://github.com/ZnOw01/LyraBooks.git
+cd LyraBooks
+cargo build --release -p ryliox-app
+cargo run --release -p ryliox-app
 ```
 
-Then open **<http://localhost:8000>**.
-
-> [!WARNING]
-> The Compose port is bound to `127.0.0.1` **intentionally**. Ryliox does not authenticate clients of its own API, and the cookie endpoint can return stored O'Reilly cookie values to the local UI. **Never expose port 8000** to a LAN or the public internet without an authenticating reverse proxy — see [Secure Deployment](#secure-deployment).
-
-### Local
-
-**Requirements**
-
-| Tool | Version | Notes |
-| --- | --- | --- |
-| Python | 3.11 · 3.12 · 3.13 | Managed with [uv](https://docs.astral.sh/uv/) |
-| Bun | 1.3+ | Frontend toolchain |
-| Node.js | 22.13+ or 24+ | Required by Bun/Astro tooling |
-| GTK3 runtime | Windows only | Needed by WeasyPrint for PDF export — [GTK for Windows][gtk] |
-
-```bash
-git clone https://github.com/ZnOw01/Ryliox.git
-cd Ryliox
-uv sync --extra dev
-python -m launcher --no-browser
-```
-
-Then open **<http://localhost:8000>**.
-
-The launcher creates an isolated Python environment in `.run/venv`, installs frontend dependencies with Bun, builds the frontend when needed, and starts the FastAPI app. Use `python -m launcher --docker` to run through Docker Compose instead.
-
-[gtk]: https://github.com/tschoonj/GTK-for-Windows-Runtime-Environment-Installer/releases
+The release binary is written to `target/release/ryliox` (`target\release\ryliox.exe` on Windows).
 
 ## Cookie Setup
 
-Ryliox needs your O'Reilly session cookies to access purchased or subscribed content.
+Ryliox requires valid O'Reilly session cookies to search and export purchased or subscribed content:
 
-1. Open the web UI.
-2. Click **Configure cookies**.
-3. Paste a full JSON cookie export from a browser extension such as **EditThisCookie**.
+1. Open Ryliox and select **Configure cookies** in the Session card.
+2. Paste a full browser cookie export (JSON array from EditThisCookie or Cookie-Editor, JSON object, or `Cookie: ...` header).
+3. Select **Save cookies**. Ryliox verifies the session against `/profile/` and rolls back automatically on failure.
 
-> [!IMPORTANT]
-> Use a **full browser export**, not a console snippet. Only the export can include the HttpOnly `orm-rt` refresh cookie — `document.cookie` cannot read HttpOnly cookies, so sessions created that way **expire quickly**.
-
-**Cookie storage is SQLite-first:**
-
-- The UI writes cookies to `data/session.sqlite3` through `POST /api/cookies`.
-- `GET /api/cookies` reads from the same SQLite store.
-- `data/cookies.json` is only a legacy import path — once SQLite has cookies, editing it has **no effect**.
-
-> [!WARNING]
-> Protect the local account, filesystem, backups and Docker volume that contain `data/session.sqlite3`. Deleting cookies from the UI or the database does **not** revoke an O'Reilly session already copied elsewhere.
+Use a full browser cookie export rather than `document.cookie`, which cannot access the `HttpOnly` `orm-rt` refresh cookie. Cookies are stored encrypted in `data/session.sqlite3`; legacy `data/cookies.json` files are imported once and deleted after commit. Protect local backups and filesystem permissions for `data/session.sqlite3` and your OS user config directory.
 
 ## Architecture
 
-```mermaid
-flowchart TB
-    subgraph Client["Browser"]
-        UI["Astro 7 + React 19<br/><code>frontend/</code>"]
-    end
+Ryliox is structured as a six-crate Cargo workspace. Core, API, export, queue, and localization crates have no dependency on `rune`.
 
-    subgraph Server["FastAPI application — <code>web/</code>"]
-        direction TB
-        MW["Security middleware"]
-        API["REST routes"]
-        SSE["SSE progress stream"]
-    end
-
-    subgraph Core["Core — <code>core/</code>"]
-        direction TB
-        SVC["Services"]
-        REPO["Repository · DTOs · Mappers"]
-        KRN["Microkernel"]
-    end
-
-    subgraph Plugins["Plugins — <code>plugins/</code>"]
-        direction LR
-        P1["auth"]
-        P2["book"]
-        P3["chapters"]
-        P4["assets"]
-        P5["epub"]
-        P6["pdf"]
-    end
-
-    DB[("SQLite<br/><code>data/*.sqlite3</code>")]
-    OR["O'Reilly V2 API"]
-
-    UI --> MW
-    MW --> API & SSE
-    API --> SVC
-    SVC --> REPO --> DB
-    SVC --> KRN --> Plugins
-    P2 & P3 & P4 --> OR
-
-    classDef external fill:#f3f4f6,stroke:#6b7280,color:#111827,stroke-dasharray:4 3
-    class DB,OR external
+```text
+ryliox-core   (config, ErrorCode, validators, OutputGuard, AuditLogger, SessionStore, DownloadJobRepository)
+   ▲            ▲            ▲
+   │            │            │
+ryliox-api   ryliox-export  ryliox-i18n
+   ▲            ▲            ▲
+   └─────┬──────┘            │
+         │                   │
+    ryliox-queue             │
+         ▲                   │
+         └─────────┬─────────┘
+                   │
+              ryliox-app     (Rune desktop binary + OKLCH theme + headless scenes & scripted harness)
 ```
 
-**A download, step by step:**
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor U as User
-    participant F as Frontend
-    participant A as FastAPI
-    participant Q as Queue (SQLite)
-    participant W as Worker
-    participant O as O'Reilly API
-
-    U->>F: Save cookies · pick a book
-    F->>A: POST /api/download
-    A->>Q: Enqueue job (persisted)
-    A-->>F: job_id
-    Q->>W: Dequeue
-    loop Each chapter
-        W->>O: Fetch chapter + assets
-        O-->>W: HTML · images · CSS
-        W->>Q: Persist progress
-        Q-->>F: SSE update (live %)
-    end
-    W->>W: Build EPUB 3 / PDF
-    W-->>U: Saved to output/
-```
-
-**Runtime flow, in words:**
-
-1. The user saves cookies through the UI or API.
-2. The frontend searches books and requests metadata through `/api/*`.
-3. `POST /api/download` validates the request and enqueues a job.
-4. `DownloadQueueService` persists the job in SQLite.
-5. A worker runs `DownloaderPlugin`, which fetches chapters, assets and output formats.
-6. Progress is persisted and streamed through `/api/progress/stream`.
-
-## API Surface
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/api/status` | Auth and cookie status |
-| `GET` | `/api/search?q=` | Search books |
-| `GET` | `/api/book/{id}` | Book metadata |
-| `GET` | `/api/book/{id}/chapters` | Chapter list |
-| `POST` | `/api/download` | Queue a download |
-| `GET` | `/api/progress?job_id=` | Job progress snapshot |
-| `GET` | `/api/progress/stream` | Live progress stream |
-| `POST` | `/api/cancel` | Cancel a job |
-| `POST` | `/api/cookies` | Save session cookies |
-| `GET` | `/api/health` | Liveness probe |
-| `GET` | `/api/health/detailed` | Disk, memory, SQLite, external APIs |
-| `GET` | `/metrics` | Prometheus metrics |
-| `GET` | `/api/docs` | Swagger UI (development) |
+| Crate | Responsibility |
+| --- | --- |
+| `ryliox-core` | `.env` / `RYLIOX_*` config, `ErrorCode` taxonomy, ISBN/URL/path validators, atomic `OutputGuard`, HMAC-SHA256 `AuditLogger`, AES-256-GCM + Fernet-migrating `SessionStore`, and SQLite `DownloadJobRepository` |
+| `ryliox-api` | `UpstreamTransport` (`WreqTransport` for production Akamai TLS/HTTP2 impersonation, `ReqwestTransport` for local tests), SSRF allowlist & redirect guard, rate limiter, 403 classifier, and `Auth` / `Book` / `Chapters` / `Assets` services |
+| `ryliox-export` | `HtmlProcessor`, `EpubGenerator` (EPUB 3 packaging and global `#fragment` resolution), and `PdfGenerator` (`typst` + `typst-pdf` + `typst-assets` sandboxed `TypstWorld`) |
+| `ryliox-queue` | `DownloadOrchestrator` and `DownloadQueueService` with separate user-cancel and graceful-shutdown signals, startup `requeue_inflight` recovery, and progress notifications |
+| `ryliox-i18n` | Embedded `en.json` and `es.json` catalogs, variable interpolation, pluralization, and localized error messages |
+| `ryliox-app` | Native `rune` + `rune-kit` desktop binary (`ryliox`), OKLCH theme, preferences persistence, and deterministic headless `--scene` / `--script` verification |
 
 ## Configuration
 
-Configuration is loaded from `.env` into a **typed Pydantic settings model**. Start from the fully commented [`.env.example`](.env.example).
+Settings load from `.env` (via `dotenvy`) and process environment variables using [`.env.example`](.env.example) as a baseline. Both flat names and structured `RYLIOX_<GROUP>__<FIELD>` keys are supported:
 
-| Area | Examples | Notes |
+| Group | Variables | Notes |
 | --- | --- | --- |
-| Server | `HOST`, `PORT`, `BASE_URL` | Bind address and O'Reilly base URL |
-| HTTP | `REQUEST_*`, `IMPERSONATE`, `USER_AGENT`, `ACCEPT_*` | Outbound client behavior (`IMPERSONATE` picks the browser fingerprint) |
-| Security | `ENVIRONMENT`, `CSP_POLICY`, `ALLOWED_HOSTS` | Headers, host checks, CSP |
-| Rate limit | `RATE_LIMIT_*` | Throttling for `POST /api/download` and `POST /api/cookies` |
-| Keys | `SESSION_ENCRYPTION_KEY`, `AUDIT_HMAC_KEY` | Cookie encryption and audit-log integrity |
-| Audit | `AUDIT_*` | Audit log retention and integrity |
-| Cache | `CACHE_*` | Resource cache sizes and TTLs |
+| Environment | `ENVIRONMENT` | `development`, `production`, or `test` |
+| Paths | `OUTPUT_DIR`, `OUTPUT_ROOT`, `DATA_DIR`, `SESSION_DB_FILE`, `COOKIES_FILE` | Downloads and folder picker targets are confined under `OUTPUT_ROOT` |
+| Keys | `SESSION_ENCRYPTION_KEY`, `RYLIOX_SESSION__ENCRYPTION_KEY_FILE`, `RYLIOX_SESSION__OLD_ENCRYPTION_KEYS`, `AUDIT_HMAC_KEY` | Outside `production`, keys are generated once (`0600`) in the OS user config directory (`ryliox/`) |
+| HTTP | `BASE_URL`, `IMPERSONATE`, `REQUEST_DELAY`, `REQUEST_TIMEOUT`, `REQUEST_RETRIES`, `REQUEST_TIMEOUT_SECONDS` | `IMPERSONATE=chrome` preserves Akamai-compatible browser TLS/HTTP2 fingerprints |
+| Queue & Cache | `RYLIOX_QUEUE__MAX_QUEUED_JOBS`, `RYLIOX_QUEUE__TERMINAL_JOB_RETENTION`, `CACHE_MAXSIZE_*`, `CACHE_TTL_*` | Queue limits, terminal retention, and in-memory TTL caches |
+| Audit & Logs | `AUDIT_ENABLED`, `AUDIT_LOG_FILE`, `AUDIT_RETENTION_DAYS`, `AUDIT_FSYNC_ENABLED`, `LOG_LEVEL`, `RUST_LOG` | Hash-chained audit log and `tracing` filter |
 
-Runtime paths default to local, git-ignored directories:
+## Security Notes
 
-| Path | Contents |
-| --- | --- |
-| `data/` | SQLite databases, cookies, audit log |
-| `output/` | Generated EPUB / PDF files |
-| `.run/` | Launcher-managed local runtime files |
-| `logs/` | Launcher server log |
+- **Redaction**: Session cookies (`orm-jwt`, `orm-rt`, `_abck`, `bm_*`) and sensitive keys are redacted across `Debug` output, `tracing` logs, error traces, and `audit.log`.
+- **Fail-closed production startup**: `ENVIRONMENT=production` refuses to start if explicit `SESSION_ENCRYPTION_KEY` (or `_FILE`) or `AUDIT_HMAC_KEY` (or `_FILE`) is absent.
+- **Filesystem containment**: Staging directories (`.ryliox-staging/<job_id>`), chapter outputs, and atomic publication paths validate containment under `OUTPUT_ROOT` and reject path traversal or symlink escapes.
+- **Akamai 403 classification**: Missing `orm-jwt`/`orm-rt` yields `auth_required`; HTML `"Access Denied"` blocks with an active session yield `upstream_blocked` without retrying; Akamai-only `_abck`/`bm_*` responses are never persisted into an empty session store.
 
-Outside production, generated keys live in the user configuration directory (`~/.config/ryliox` on Linux), not in `data/`.
+## Verification & Headless UI Checks
 
-## Secure Deployment
-
-Localhost keeps the zero-configuration workflow. **A non-loopback bind — and every production deployment — requires:**
-
-| Variable | Requirement |
-| --- | --- |
-| `RYLIOX_SECURITY__ADMIN_TOKEN` | At least 32 characters. Remote clients send it as `Authorization: Bearer <token>`; it is never compiled into the frontend bundle |
-| `RYLIOX_SESSION__ENCRYPTION_KEY` | Fernet key (or `RYLIOX_SESSION__ENCRYPTION_KEY_FILE`) |
-| `RYLIOX_AUDIT__HMAC_KEY` | Audit-log integrity key (or its `_FILE` variant) |
-| `RYLIOX_SESSION__OLD_ENCRYPTION_KEYS` | Optional JSON list of old cookie keys while rotating |
-
-**Migrations & filesystem safety**
-
-- On first startup, plaintext cookie rows and legacy cookie files are imported, **encrypted transactionally**, and the plaintext source is removed. **Back up before upgrading.**
-- Development keys are stored with mode `0600` in the platform user configuration directory, separate from SQLite and audit ciphertext.
-- Output paths — including values selected by the local native picker — must remain below `RYLIOX_PATHS__OUTPUT_ROOT` (default `./output`). The native picker is **disabled for remote binds**.
-
-## Development
+Always run tests and headless scenes against isolated temporary directories so live `data/` and OS config directories remain untouched:
 
 ```bash
-uv sync --extra dev   # install Python dependencies
+# Format, lint, isolated tests, and release build
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" HOME="$(mktemp -d)" cargo test --workspace
+cargo build --release -p ryliox-app
+
+# Headless scenes and scripted E2E flow
+TEST_RUN_DIR=$(mktemp -d)
+export HOME="$TEST_RUN_DIR/home"
+export RYLIOX_PATHS__DATA_DIR="$TEST_RUN_DIR/data"
+export RYLIOX_PATHS__OUTPUT_DIR="$TEST_RUN_DIR/output"
+mkdir -p "$HOME" "$RYLIOX_PATHS__DATA_DIR" "$RYLIOX_PATHS__OUTPUT_DIR" "$TEST_RUN_DIR/snaps"
+
+./target/release/ryliox --list-scenes
+./target/release/ryliox --scene session-empty --size 1280x820 --scale 2 --settle \
+  --snap "$TEST_RUN_DIR/snaps/session-empty.png" \
+  --tree "$TEST_RUN_DIR/snaps/session-empty.json"
+./target/release/ryliox --scene session-empty --script scripts/e2e_flow.json \
+  --size 1280x820 --scale 2 --settle \
+  --snap "$TEST_RUN_DIR/snaps/e2e-end.png" \
+  --tree "$TEST_RUN_DIR/snaps/e2e-end.json"
 ```
 
-**Backend checks**
-
-```bash
-uv run ruff format --check .
-uv run ruff check .
-uv run mypy
-uv run pytest
-```
-
-**Frontend checks**
-
-```bash
-cd frontend
-bun run typecheck
-bun run test
-bun run format:check
-bun run build
-```
-
-**Security checks**
-
-```bash
-uv sync --extra dev --extra security
-uv run pytest tests/security -q --run-security
-```
-
-> [!TIP]
-> If `uv run` tries to reuse a broken `.venv` on Windows, point uv at a clean ignored environment:
->
-> ```powershell
-> $env:UV_PROJECT_ENVIRONMENT=".run\dev-venv"
-> uv sync --extra dev
-> ```
-
-## Troubleshooting
-
-<details>
-<summary><b><code>bun test --run</code> fails with Vitest errors</b></summary>
-
-Use `bun run test`. The test script runs `vitest run` with the configured JSDOM environment.
-
-</details>
-
-<details>
-<summary><b><code>uv run</code> fails on <code>.venv/lib64</code> with access denied</b></summary>
-
-The local `.venv` is likely incomplete or has a Windows symlink permission problem. Use an ignored project environment:
-
-```powershell
-$env:UV_PROJECT_ENVIRONMENT=".run\dev-venv"
-uv sync --extra dev
-```
-
-</details>
-
-<details>
-<summary><b>PDF export fails on Windows</b></summary>
-
-Install the GTK3 runtime linked in [Quick Start](#quick-start). WeasyPrint needs native libraries to render PDFs.
-
-</details>
-
-<details>
-<summary><b>Cookies save but auth expires quickly</b></summary>
-
-Use a full browser cookie JSON export. Console-based cookie snippets cannot read the HttpOnly `orm-rt` refresh cookie — see [Cookie Setup](#cookie-setup).
-
-</details>
+Registered scenes: `session-empty`, `search-results`, `chapters-pdf`, `queue-active`, `settings-open`, `lang-en`, `lang-es`.
 
 ## Project Structure
 
 ```text
 Ryliox/
-├── config.py            Typed settings and legacy module-level constants
-├── main.py              Thin server entry point
-├── launcher/            Local workflow launcher (venv, frontend, Docker)
-├── web/                 FastAPI app, middleware, schemas, routes
-├── core/                Services, repository, DTOs, kernel, security, storage
-├── plugins/             Auth, book, chapter, asset, EPUB, PDF, downloader
-├── utils/               File and filename helpers
-├── frontend/            Astro 7 + React 19 + Tailwind CSS 4
-├── tests/               Unit · integration · contract · security · e2e · a11y · performance
-├── Dockerfile           Multi-stage production image
-└── docker-compose.yml   Local orchestration (loopback-only)
+├── Cargo.toml                 Workspace manifest and Rune patch pins
+├── Cargo.lock                 Locked dependency graph
+├── .env.example               Environment configuration template
+├── crates/
+│   ├── ryliox-core/           Config, errors, crypto, SQLite stores, audit, OutputGuard
+│   ├── ryliox-api/            O'Reilly V2 API client, wreq transport, SSRF & 403 guards
+│   ├── ryliox-export/         HTML processor, EPUB 3 builder, Typst PDF generator
+│   ├── ryliox-queue/          Download orchestrator and persistent SQLite queue worker
+│   ├── ryliox-i18n/           Embedded es/en catalogs and error translator
+│   └── ryliox-app/            Native Rune desktop app, views, OKLCH theme, headless scenes
+├── packaging/
+│   ├── linux/                 Desktop entry and SVG application icon for AppImage builds
+│   └── macos/                 macOS application bundle Info.plist
+├── scripts/
+│   └── e2e_flow.json          Scripted headless Rune interaction sequence
+├── .github/workflows/
+│   ├── ci.yml                 Lint, headless smoke, and 3-OS build & test matrix
+│   └── release.yml            Cross-platform release packaging (.AppImage, .dmg, .exe/.zip)
+├── CONTRIBUTING.md            Contributor workflow and data-safety rules
+├── CODE_OF_CONDUCT.md         Community guidelines
+├── CHANGELOG.md               Release history
+└── LICENSE                    MIT License
 ```
 
-## Roadmap
+## Contributing & License
 
-- [x] Unified FastAPI backend with persistent SQLite queue
-- [x] Astro 7 + React 19 frontend with i18n
-- [x] Encrypted session storage and audit logging
-- [ ] Standalone CLI mode
-- [ ] Prebuilt Docker image published to GHCR
-- [ ] EPUB validation in CI (epubcheck)
-- [ ] More UI languages
-
-## Contributing
-
-Contributions of all kinds are welcome — bug reports, features, docs and translations. Read the [Contributing Guide](CONTRIBUTING.md) and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
-
-```bash
-# The short version
-git checkout -b feat/my-change
-uv run ruff check . && uv run mypy && uv run pytest
-# open a PR
-```
-
-## Credits
-
-Ryliox is a from-scratch refactor inspired by:
-
-- [Mosaibah/oreilly-ingest](https://github.com/Mosaibah/oreilly-ingest)
-- [lorenzodifuccia/safaribooks](https://github.com/lorenzodifuccia/safaribooks)
-
-## License
-
-Distributed under the **MIT License** — see [LICENSE](LICENSE).
-
----
-
-<div align="center">
-
-**If Ryliox helps you, consider giving it a ⭐ — it helps others find it!**
-
-[Back to top](#ryliox)
-
-</div>
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Inspired by [oreilly-ingest](https://github.com/Mosaibah/oreilly-ingest), [safaribooks](https://github.com/lorenzodifuccia/safaribooks), and [anomalyco/rune](https://github.com/anomalyco/rune). Licensed under the [MIT License](LICENSE).

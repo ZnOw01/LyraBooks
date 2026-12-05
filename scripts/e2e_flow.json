@@ -1,0 +1,17 @@
+[
+  {"t": 0.05, "focus_key": "cookies-input"},
+  {"t": 0.10, "type": "type", "text": "orm-jwt=eyJhbGciOiJIUzI1NiJ9.e30.sig", "every": 0.01},
+  {"t": 0.55, "type": "tap", "key": "cookies-save", "hold": 0.03},
+  {"t": 0.75, "type": "tap", "key": "lang-toggle", "hold": 0.03},
+  {"t": 0.95, "focus_key": "search-input"},
+  {"t": 1.00, "type": "type", "text": "rust", "every": 0.02},
+  {"t": 1.20, "type": "key", "name": "Enter"},
+  {"t": 1.40, "type": "tap", "key": "book-result-9781098141073", "hold": 0.03},
+  {"t": 1.60, "type": "tap", "key": "fmt-pdf", "hold": 0.03},
+  {"t": 1.80, "type": "tap", "key": "chapters-clear", "hold": 0.03},
+  {"t": 2.00, "type": "tap", "key": "chapters-select-all", "hold": 0.03},
+  {"t": 2.20, "type": "tap", "key": "download-start", "hold": 0.03},
+  {"t": 2.40, "type": "tap", "key": "download-cancel", "hold": 0.03},
+  {"t": 2.60, "type": "tap", "key": "settings-open", "hold": 0.03},
+  {"t": 2.80, "type": "key", "name": "Escape"}
+]

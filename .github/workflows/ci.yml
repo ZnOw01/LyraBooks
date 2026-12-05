@@ -2,59 +2,180 @@ name: CI
 
 on:
   push:
+    branches: [LyraBooks, main]
   pull_request:
+    branches: [LyraBooks, main]
 
-permissions:
-  contents: read
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
-  backend:
+  lint-and-headless:
+    name: Format, Clippy & Headless UI Smoke (Linux)
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["3.11", "3.12", "3.13"]
-    steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
-        with:
-          version: 0.11.28
-          enable-cache: true
-      - run: uv sync --frozen --extra dev --python ${{ matrix.python-version }}
-      - run: uv run --frozen --python ${{ matrix.python-version }} ruff check .
-      - run: uv run --frozen --python ${{ matrix.python-version }} ruff format --check .
-      - run: uv run --frozen --python ${{ matrix.python-version }} mypy
-      - run: uv run --frozen --python ${{ matrix.python-version }} pytest -p no:cacheprovider
-  frontend:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@v5
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.11
-      - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      - run: bun run test
-      - run: bun run format:check
-      - run: bun run build
 
-  package:
-    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install native build and desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang \
+            cmake \
+            pkg-config \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libxrandr-dev \
+            libfontconfig1-dev \
+            libdbus-1-dev \
+            libgtk-3-dev \
+            libvulkan1 \
+            mesa-vulkan-drivers
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
-          version: 0.11.28
-          enable-cache: true
-      - run: uv build
-      - run: |
-          set -e
-          shopt -s nullglob
-          wheels=(dist/*.whl)
-          if [ ${#wheels[@]} -ne 1 ]; then
-            echo "Expected exactly one .whl in dist/, found ${#wheels[@]}" >&2
-            exit 1
-          fi
-          uv run --isolated --no-project --with "./${wheels[0]}" python -c "import config, main; assert callable(main.main)"
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Build release binary
+        run: cargo build --release -p ryliox-app
+
+      - name: Run headless scene and script smoke checks
+        run: |
+          TEST_RUN_DIR="$(mktemp -d)"
+          export HOME="$TEST_RUN_DIR/home"
+          export RYLIOX_PATHS__DATA_DIR="$TEST_RUN_DIR/data"
+          export RYLIOX_PATHS__OUTPUT_DIR="$TEST_RUN_DIR/output"
+          mkdir -p "$HOME" "$RYLIOX_PATHS__DATA_DIR" "$RYLIOX_PATHS__OUTPUT_DIR" "$TEST_RUN_DIR/snaps"
+
+          ./target/release/ryliox --list-scenes
+          ./target/release/ryliox --scene session-empty --size 1280x820 --scale 2 --settle \
+            --snap "$TEST_RUN_DIR/snaps/session-empty.png" \
+            --tree "$TEST_RUN_DIR/snaps/session-empty.json"
+          ./target/release/ryliox --scene session-empty --script scripts/e2e_flow.json \
+            --size 1280x820 --scale 2 --settle \
+            --snap "$TEST_RUN_DIR/snaps/e2e-end.png" \
+            --tree "$TEST_RUN_DIR/snaps/e2e-end.json"
+
+          test -s "$TEST_RUN_DIR/snaps/session-empty.png"
+          test -s "$TEST_RUN_DIR/snaps/session-empty.json"
+          test -s "$TEST_RUN_DIR/snaps/e2e-end.png"
+          test -s "$TEST_RUN_DIR/snaps/e2e-end.json"
+
+  build-and-test:
+    name: Build & Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact: ryliox-linux-x86_64
+            bin_path: target/release/ryliox
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact: ryliox-macos-arm64
+            bin_path: target/release/ryliox
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: ryliox-windows-x86_64
+            bin_path: target/release/ryliox.exe
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux build and desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang \
+            cmake \
+            pkg-config \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libxrandr-dev \
+            libfontconfig1-dev \
+            libdbus-1-dev \
+            libgtk-3-dev \
+            libvulkan1 \
+            mesa-vulkan-drivers
+
+      - name: Install macOS build tools
+        if: runner.os == 'macOS'
+        run: |
+          brew install cmake llvm
+          echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
+
+      - name: Install Windows build tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install cmake llvm nasm -y --no-progress
+          "C:\Program Files\CMake\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Run workspace test suite (isolated HOME, Unix)
+        if: runner.os != 'Windows'
+        run: |
+          CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" \
+          RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
+          HOME="$(mktemp -d)" \
+          cargo test --workspace
+
+      - name: Run workspace test suite (isolated profile, Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not $env:CARGO_HOME) { $env:CARGO_HOME = Join-Path $env:USERPROFILE ".cargo" }
+          if (-not $env:RUSTUP_HOME) { $env:RUSTUP_HOME = Join-Path $env:USERPROFILE ".rustup" }
+          $tmpHome = Join-Path $env:RUNNER_TEMP ("ryliox-home-" + [System.Guid]::NewGuid().ToString("N"))
+          $appData = Join-Path $tmpHome "AppData\Roaming"
+          $localAppData = Join-Path $tmpHome "AppData\Local"
+          New-Item -ItemType Directory -Path $tmpHome, $appData, $localAppData -Force | Out-Null
+          $env:HOME = $tmpHome
+          $env:USERPROFILE = $tmpHome
+          $env:APPDATA = $appData
+          $env:LOCALAPPDATA = $localAppData
+          cargo test --workspace
+
+      - name: Build release binary
+        run: cargo build --release -p ryliox-app
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.bin_path }}
+          if-no-files-found: error

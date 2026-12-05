@@ -1,0 +1,98 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/ryliox-core",
+  "crates/ryliox-api",
+  "crates/ryliox-export",
+  "crates/ryliox-queue",
+  "crates/ryliox-i18n",
+  "crates/ryliox-app",
+]
+
+[workspace.package]
+version = "3.0.0"
+edition = "2024"
+license = "MIT"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.test]
+opt-level = 2
+
+[workspace.dependencies]
+# Internal workspace crates
+ryliox-core = { path = "crates/ryliox-core" }
+ryliox-api = { path = "crates/ryliox-api" }
+ryliox-export = { path = "crates/ryliox-export" }
+ryliox-queue = { path = "crates/ryliox-queue" }
+ryliox-i18n = { path = "crates/ryliox-i18n" }
+
+# Rune UI framework (pinned to anomalyco/rune)
+rune = { git = "https://github.com/anomalyco/rune", rev = "defc077601d283ff8b424bfdcdba3027d633329f", features = ["native-file-dialog", "tooling"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "defc077601d283ff8b424bfdcdba3027d633329f" }
+
+# Async & concurrency
+tokio = { version = "1.54", features = ["full"] }
+async-trait = "0.1"
+parking_lot = "0.13"
+bytes = "1.12"
+
+# Serialization & configuration
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+dotenvy = "0.15"
+dirs = "7.0"
+thiserror = "2.0"
+
+# Logging & tracing
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+# Storage & cryptography
+rusqlite = { version = "0.43", features = ["bundled"] }
+aes-gcm = "0.11"
+hmac = "0.13"
+sha2 = "0.11"
+aes = "0.9"
+cbc = { version = "0.2", features = ["alloc"] }
+base64 = "0.23"
+rustix = { version = "1.1", features = ["fs"] }
+
+# Identifiers, time & text
+uuid = { version = "1.29", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+unicode-normalization = "0.1"
+regex = "1.13"
+percent-encoding = "2.3"
+url = "2.5"
+
+# HTTP & browser TLS impersonation
+wreq = { version = "6.0.0-rc.31", features = ["gzip", "brotli", "deflate", "zstd"] }
+wreq-util = "3.0.0-rc.14"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "http2", "charset", "gzip", "brotli", "deflate"] }
+
+# HTML, ZIP, images & PDF export
+scraper = "0.29"
+zip = "9.9"
+typst = "0.15"
+typst-pdf = "0.15"
+typst-assets = { version = "0.15", features = ["fonts"] }
+lopdf = "0.48"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+
+# Testing & mocking
+tempfile = "3.27"
+wiremock = "0.6"
+axum = "0.8"
+
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "defc077601d283ff8b424bfdcdba3027d633329f" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "defc077601d283ff8b424bfdcdba3027d633329f" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "defc077601d283ff8b424bfdcdba3027d633329f" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "defc077601d283ff8b424bfdcdba3027d633329f" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "defc077601d283ff8b424bfdcdba3027d633329f" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "defc077601d283ff8b424bfdcdba3027d633329f" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "defc077601d283ff8b424bfdcdba3027d633329f" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "defc077601d283ff8b424bfdcdba3027d633329f" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "defc077601d283ff8b424bfdcdba3027d633329f" }

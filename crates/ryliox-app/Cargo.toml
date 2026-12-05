@@ -1,0 +1,31 @@
+[package]
+name = "ryliox-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ryliox"
+path = "src/main.rs"
+
+[dependencies]
+chrono.workspace = true
+dirs.workspace = true
+image.workspace = true
+parking_lot.workspace = true
+rune.workspace = true
+rune-kit.workspace = true
+ryliox-api.workspace = true
+ryliox-core.workspace = true
+ryliox-export.workspace = true
+ryliox-i18n.workspace = true
+ryliox-queue.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

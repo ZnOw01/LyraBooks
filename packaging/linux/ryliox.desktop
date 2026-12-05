@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Ryliox
+GenericName=O'Reilly Book Exporter
+Comment=Export O'Reilly Learning books to EPUB 3 and PDF
+Exec=ryliox
+Icon=ryliox
+Terminal=false
+Categories=Utility;Office;Education;
+StartupNotify=true
+StartupWMClass=dev.ryliox.app

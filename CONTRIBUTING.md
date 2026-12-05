@@ -1,230 +1,104 @@
-<div align="center">
+# Contributing to Ryliox
 
-# 🤝 Contributing to Ryliox
+Contributors must follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-**First off — thank you!** Every bug report, feature, fix, doc improvement and translation makes Ryliox better for everyone.
+## Prerequisites
 
-[🌟 Ways to Contribute](#-ways-to-contribute) ·
-[🛠️ Setup](#%EF%B8%8F-development-setup) ·
-[🔀 Workflow](#-workflow) ·
-[📝 Commits](#-commit-convention) ·
-[✅ Standards](#-code-standards) ·
-[📬 Pull Requests](#-pull-requests)
+Ryliox is a cross-platform Rust workspace (`edition = "2024"`, `resolver = "3"`) built on [`anomalyco/rune`](https://github.com/anomalyco/rune) and `wreq` (`btls-sys`).
 
-</div>
+1. **Rust toolchain:**
+   ```bash
+   rustup toolchain install stable --component rustfmt,clippy
+   ```
+2. **Native build tools (`btls-sys` / `bindgen` and `rune` desktop libraries):**
+   - **Linux (Debian/Ubuntu):**
+     ```bash
+     sudo apt-get install -y \
+       clang cmake pkg-config \
+       libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
+       libxi-dev libxrandr-dev libfontconfig1-dev libdbus-1-dev \
+       libgtk-3-dev libvulkan1 mesa-vulkan-drivers
+     ```
+   - **Linux (Arch):**
+     ```bash
+     sudo pacman -S --needed clang cmake pkgconf libxkbcommon wayland libx11 \
+       libxcursor libxi libxrandr fontconfig dbus gtk3 vulkan-icd-loader
+     ```
+   - **macOS:**
+     ```bash
+     brew install cmake llvm
+     export LIBCLANG_PATH="$(brew --prefix llvm)/lib"
+     ```
+   - **Windows (MSVC):**
+     Install Visual Studio C++ Build Tools plus `cmake`, `llvm`, and `nasm`:
+     ```powershell
+     choco install cmake llvm nasm -y
+     ```
 
----
+## Data Safety & Public Repository Hygiene
 
-> [!NOTE]
-> By participating you agree to follow our [Code of Conduct](CODE_OF_CONDUCT.md) and to license your contributions under the [MIT License](LICENSE).
+- **Isolate all test and debug runs:** Never execute tests, scripts, or experimental builds against the repository `data/` directory or your real OS user config directory. Use temporary `HOME`, `RYLIOX_PATHS__DATA_DIR`, and `RYLIOX_PATHS__OUTPUT_DIR` paths.
+- **Public repository hygiene:** Never include real names, local home directory paths, usernames, machine names, session cookies, or private keys in source code, tests, fixtures, documentation, or commit messages.
+- **Security invariants:**
+  - Plaintext session cookies must never appear in `Debug` output, logs, audit entries, or unencrypted SQLite columns.
+  - Output directories and `.ryliox-staging` paths must remain confined under `OUTPUT_ROOT`.
+  - Keep `crates/ryliox-i18n/locales/en.json` and `es.json` in 100% recursive key parity, including `_one` / `_other` plural pairs.
 
-## 🌟 Ways to Contribute
+## Workspace Layout
 
-| | Contribution | How |
-| :-: | --- | --- |
-| 🐛 | **Report a bug** | [Open an issue](https://github.com/ZnOw01/Ryliox/issues) with repro steps (see below) |
-| 💡 | **Suggest a feature** | Open an issue describing the use case, not just the solution |
-| 📖 | **Improve docs** | Typos, clarity, examples — always welcome |
-| 🌍 | **Translate the UI** | Add a locale under `frontend/src/i18n/locales/` and register it in `frontend/src/i18n/config.ts` |
-| 🧩 | **Write a plugin** | Extend the microkernel — see `plugins/base.py` |
-| 🔧 | **Submit code** | Fork, branch, PR — the full flow is below |
+- `crates/ryliox-core` — configuration, errors, validators, `OutputGuard`, `AuditLogger`, `SessionStore`, and `DownloadJobRepository`
+- `crates/ryliox-api` — O'Reilly V2 API client, `WreqTransport`, SSRF and 403 guards
+- `crates/ryliox-export` — HTML processor, EPUB 3 packager, and Typst PDF renderer
+- `crates/ryliox-queue` — download orchestrator and persistent SQLite queue worker
+- `crates/ryliox-i18n` — embedded `es` / `en` localization catalogs
+- `crates/ryliox-app` — native Rune desktop application (`ryliox`) and headless scenes
+- `packaging/` — Linux `.desktop`/`.svg` metadata and macOS `Info.plist` for release bundles
 
-## 🐛 Reporting Bugs
+## Verification Workflow
 
-A great bug report includes:
-
-1. **Environment** — OS, Python version (`python --version`), Bun version (`bun --version`), how you run Ryliox (launcher / Docker).
-2. **Steps to reproduce** — numbered, minimal, deterministic if possible.
-3. **Expected vs. actual behavior.**
-4. **Logs** — relevant excerpts from `logs/` or the console, with **cookies and tokens redacted**.
-
-> [!CAUTION]
-> **Never paste cookies, JWTs, or tokens** (`orm-jwt`, `orm-rt`, …) into an issue — they grant access to your O'Reilly account.
-
-## 🔐 Security Vulnerabilities
-
-**Do not open a public issue for security problems.** Report them privately through [GitHub Security Advisories](https://github.com/ZnOw01/Ryliox/security/advisories/new). We will acknowledge, investigate, and coordinate disclosure with you.
-
-## 🛠️ Development Setup
-
-**Prerequisites**
-
-| Tool | Version |
-| --- | --- |
-| 🐍 Python | 3.11 · 3.12 · 3.13 |
-| 📦 uv | latest |
-| 🥟 Bun | 1.3+ |
-| 🟢 Node.js | 22.13+ or 24+ |
-| 🖼️ GTK3 runtime | Windows only, for PDF export |
-
-```bash
-git clone https://github.com/ZnOw01/Ryliox.git
-cd Ryliox
-cp .env.example .env
-python -m launcher   # automatic setup in .run/venv
-```
-
-> [!TIP]
-> On Windows, if `uv` struggles with a broken `.venv`, use a clean ignored environment:
->
-> ```powershell
-> $env:UV_PROJECT_ENVIRONMENT=".run\dev-venv"
-> uv sync --extra dev
-> ```
-
-## 🔀 Workflow
-
-```mermaid
-flowchart LR
-    A["🍴 Fork"] --> B["🌿 Branch<br/><code>feat/my-change</code>"]
-    B --> C["💾 Commits<br/>conventional"]
-    C --> D["🧪 Checks<br/>ruff · mypy · pytest · bun"]
-    D --> E["📬 Pull Request"]
-    E --> F["🔍 Review"]
-    F --> G["🎉 Merge"]
-```
-
-1. **Fork** the repository and clone your fork.
-2. **Create a branch** from `main`:
-   - `feat/short-description` — new features
-   - `fix/short-description` — bug fixes
-   - `docs/short-description` — documentation only
-3. **Make your changes** in small, focused commits.
-4. **Run all checks** (see below) — CI runs the same ones.
-5. **Open the PR** against `main`.
-
-## 📝 Commit Convention
-
-We use [Conventional Commits](https://www.conventionalcommits.org/):
-
-```text
-<type>(<scope>): <subject>
-```
-
-| Type | Use for | Example |
-| --- | --- | --- |
-| `feat` | ✨ New features | `feat(queue): add retry policy for failed jobs` |
-| `fix` | 🐛 Bug fixes | `fix(cookies): encrypt legacy rows on first startup` |
-| `docs` | 📖 Documentation | `docs(readme): clarify GTK3 requirement` |
-| `style` | 💅 Formatting only | `style: apply ruff format` |
-| `refactor` | ♻️ Code change, no behavior change | `refactor(launcher): split into focused modules` |
-| `perf` | ⚡ Performance | `perf(assets): cache cover images` |
-| `test` | 🧪 Tests | `test(security): add rate-limit cases` |
-| `build` | 📦 Build / deps | `build(deps): bump fastapi to 0.115` |
-| `ci` | 👷 CI config | `ci: cache uv environment` |
-| `chore` | 🧹 Maintenance | `chore: update .gitignore` |
-| `revert` | ⏪ Reverts | `revert: feat(queue): add retry policy` |
-
-**Rules:** subject in imperative mood, ≤ 72 characters, no trailing period; body explains the *why*, not the *what*.
-
-## ✅ Code Standards
-
-### 🐍 Python
-
-| Rule | Value |
-| --- | --- |
-| Line length | 100 characters |
-| Quotes | Double (`"`) |
-| Indentation | 4 spaces |
-| Type hints | Required for public functions |
-| Naming | `snake_case` functions/vars · `PascalCase` classes · `UPPER_CASE` constants |
-| Docstrings | Google style, for public APIs |
-
-```python
-def fetch_book(book_id: str) -> dict:
-    """Fetch book metadata.
-
-    Args:
-        book_id: Unique book identifier.
-
-    Returns:
-        Book metadata dictionary.
-    """
-    return {}
-```
-
-Lint, format and type-check before pushing:
+Run all checks locally before opening a pull request:
 
 ```bash
-uv run ruff format --check .
-uv run ruff check .
-uv run mypy
+# Formatting, strict Clippy, isolated workspace tests, and release build
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" HOME="$(mktemp -d)" cargo test --workspace
+cargo build --release -p ryliox-app
 ```
 
-### 🖥️ Frontend (TypeScript / Astro / React)
+### Headless UI & Scene Verification
 
-- Prettier for formatting, `tsc --noEmit` for types.
-- Functional components and hooks; state through the existing stores (`zustand`) and server state through React Query.
-- Keep components accessible (semantic HTML, labels, keyboard support) — we run a11y tests.
+Validate Rune UI changes using offline `--scene` fixtures and `scripts/e2e_flow.json` inside an isolated temporary directory:
 
 ```bash
-cd frontend
-bun run typecheck
-bun run format:check
-bun run test
+TEST_RUN_DIR=$(mktemp -d)
+export HOME="$TEST_RUN_DIR/home"
+export RYLIOX_PATHS__DATA_DIR="$TEST_RUN_DIR/data"
+export RYLIOX_PATHS__OUTPUT_DIR="$TEST_RUN_DIR/output"
+mkdir -p "$HOME" "$RYLIOX_PATHS__DATA_DIR" "$RYLIOX_PATHS__OUTPUT_DIR" "$TEST_RUN_DIR/snaps"
+
+./target/release/ryliox --list-scenes
+
+for scene in session-empty search-results chapters-pdf queue-active settings-open lang-en lang-es; do
+  ./target/release/ryliox --scene "$scene" --size 1280x820 --scale 2 --settle \
+    --snap "$TEST_RUN_DIR/snaps/${scene}.png" \
+    --tree "$TEST_RUN_DIR/snaps/${scene}.json"
+done
+
+./target/release/ryliox --scene session-empty --script scripts/e2e_flow.json \
+  --size 1280x820 --scale 2 --settle \
+  --snap "$TEST_RUN_DIR/snaps/e2e-end.png" \
+  --tree "$TEST_RUN_DIR/snaps/e2e-end.json"
 ```
 
-## 🧪 Testing
+## CI & Release Workflows
 
-All tests must pass locally before opening a PR — CI runs exactly this matrix.
+- **CI (`.github/workflows/ci.yml`):** Runs `cargo fmt --check`, strict `clippy`, and headless smoke checks on `ubuntu-latest`, plus a 3-OS `cargo test --workspace` and `cargo build --release` matrix (`ubuntu-latest`, `macos-latest`, `windows-latest`) that uploads per-OS build artifacts.
+- **Release (`.github/workflows/release.yml`):** Triggers on `v*` tags or manual `workflow_dispatch` runs to package Linux `.AppImage` + `.tar.gz`, macOS `Ryliox.app` `.dmg` + `.tar.gz`, and Windows `.exe` + `.zip` artifacts.
 
-**Backend**
+## Pull Requests
 
-```bash
-uv sync --frozen --extra dev
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy
-uv run pytest
-```
-
-**Frontend**
-
-```bash
-cd frontend
-bun install --frozen-lockfile
-bun run typecheck
-bun run test
-bun run format:check
-bun run build
-```
-
-**Security suite** (optional locally, encouraged for security-related changes)
-
-```bash
-uv sync --extra dev --extra security
-uv run pytest tests/security -q --run-security
-```
-
-Tests are organized with markers: `unit`, `integration`, `contract`, `security`, `e2e`, `a11y`, `performance`. Run a subset with `uv run pytest -m unit`.
-
-**Writing new tests?** Match the existing structure under `tests/`, use the provided fixtures, and keep unit tests fast and network-free.
-
-## 📬 Pull Requests
-
-**Before opening:**
-
-- [ ] 🌿 Branch is up to date with `main` (`git rebase origin/main`)
-- [ ] 🧪 All backend and frontend checks pass
-- [ ] 📝 Commits follow the convention
-- [ ] 📖 Docs updated if behavior changed (`README.md`, `.env.example`, docstrings)
-- [ ] 📋 `CHANGELOG.md` entry added under `[Unreleased]` for user-facing changes
-- [ ] 🔐 No secrets, cookies, or tokens anywhere in the diff
-
-**In the description:** explain *what* and *why*, link related issues (`Closes #123`), and add screenshots for UI changes.
-
-**Review process:** a maintainer will review, may request changes, and merges when green. Small, focused PRs get reviewed fastest. 💨
-
-## 📜 License
-
-By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).
-
----
-
-<div align="center">
-
-**Thank you for helping make Ryliox better! 💜**
-
-[⬆ Back to top](#-contributing-to-ryliox)
-
-</div>
+1. Branch from `LyraBooks` using a descriptive branch name (e.g., `feat/...` or `fix/...`).
+2. Keep commits focused (`type(scope): subject`).
+3. Ensure `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and isolated `cargo test --workspace` pass.
+4. Document user-facing changes under `[Unreleased]` in `CHANGELOG.md`.
