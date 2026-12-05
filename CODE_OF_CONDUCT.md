@@ -1,11 +1,11 @@
 # Code of Conduct
 
-*Ryliox follows the spirit of the [Contributor Covenant](https://www.contributor-covenant.org/), version 2.1.*
+*LyraBooks follows the spirit of the [Contributor Covenant](https://www.contributor-covenant.org/), version 2.1.*
 
 ## Our Pledge
 
 We as members, contributors, and maintainers pledge to make participation in
-the Ryliox community a harassment-free experience for everyone, regardless of
+the LyraBooks community a harassment-free experience for everyone, regardless of
 age, body size, visible or invisible disability, ethnicity, sex
 characteristics, gender identity and expression, level of experience,
 education, socio-economic status, nationality, personal appearance, race,

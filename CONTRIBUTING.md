@@ -1,10 +1,10 @@
-# Contributing to Ryliox
+# Contributing to LyraBooks
 
 Contributors must follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Prerequisites
 
-Ryliox is a cross-platform Rust workspace (`edition = "2024"`, `resolver = "3"`) built on [`anomalyco/rune`](https://github.com/anomalyco/rune) and `wreq` (`btls-sys`).
+LyraBooks is a cross-platform Rust workspace (`edition = "2024"`, `resolver = "3"`) built on [`anomalyco/rune`](https://github.com/anomalyco/rune) and `wreq` (`btls-sys`).
 
 1. **Rust toolchain:**
    ```bash

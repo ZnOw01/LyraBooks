@@ -1,4 +1,4 @@
-# Ryliox
+# LyraBooks
 
 Native desktop exporter for O'Reilly Learning books to EPUB 3 and PDF, built with Rust and [`anomalyco/rune`](https://github.com/anomalyco/rune).
 
@@ -8,7 +8,7 @@ Native desktop exporter for O'Reilly Learning books to EPUB 3 and PDF, built wit
 [![Rust](https://img.shields.io/badge/Rust-2024_Edition-DEA584?style=for-the-badge&logo=rust&logoColor=black)](https://www.rust-lang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3DA639?style=for-the-badge)](LICENSE)
 
-> **Disclaimer:** Ryliox is for personal and educational use only. By using it, you agree to the [O'Reilly Terms of Service](https://www.oreilly.com/terms/). The authors are not affiliated with O'Reilly Media and assume no liability for how the tool is used. Only export content you have legal access to.
+> **Disclaimer:** LyraBooks is for personal and educational use only. By using it, you agree to the [O'Reilly Terms of Service](https://www.oreilly.com/terms/). The authors are not affiliated with O'Reilly Media and assume no liability for how the tool is used. Only export content you have legal access to.
 
 ## Supported Platforms & Release Artifacts
 
@@ -62,17 +62,17 @@ The release binary is written to `target/release/ryliox` (`target\release\ryliox
 
 ## Cookie Setup
 
-Ryliox requires valid O'Reilly session cookies to search and export purchased or subscribed content:
+LyraBooks requires valid O'Reilly session cookies to search and export purchased or subscribed content:
 
-1. Open Ryliox and select **Configure cookies** in the Session card.
+1. Open LyraBooks and select **Configure cookies** in the Session card.
 2. Paste a full browser cookie export (JSON array from EditThisCookie or Cookie-Editor, JSON object, or `Cookie: ...` header).
-3. Select **Save cookies**. Ryliox verifies the session against `/profile/` and rolls back automatically on failure.
+3. Select **Save cookies**. LyraBooks verifies the session against `/profile/` and rolls back automatically on failure.
 
 Use a full browser cookie export rather than `document.cookie`, which cannot access the `HttpOnly` `orm-rt` refresh cookie. Cookies are stored encrypted in `data/session.sqlite3`; legacy `data/cookies.json` files are imported once and deleted after commit. Protect local backups and filesystem permissions for `data/session.sqlite3` and your OS user config directory.
 
 ## Architecture
 
-Ryliox is structured as a six-crate Cargo workspace. Core, API, export, queue, and localization crates have no dependency on `rune`.
+LyraBooks is structured as a six-crate Cargo workspace (retaining the internal `ryliox-*` crate names, `ryliox` binary, and `RYLIOX_*` configuration prefix for backward compatibility). Core, API, export, queue, and localization crates have no dependency on `rune`.
 
 ```text
 ryliox-core   (config, ErrorCode, validators, OutputGuard, AuditLogger, SessionStore, DownloadJobRepository)
@@ -151,7 +151,7 @@ Registered scenes: `session-empty`, `search-results`, `chapters-pdf`, `queue-act
 ## Project Structure
 
 ```text
-Ryliox/
+LyraBooks/
 ├── Cargo.toml                 Workspace manifest and Rune patch pins
 ├── Cargo.lock                 Locked dependency graph
 ├── .env.example               Environment configuration template

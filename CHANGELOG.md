@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Ryliox are documented in this file. The format follows
+All notable changes to LyraBooks (formerly Ryliox) are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/).
 
@@ -8,7 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [3.0.0] - 2026-12-05
 
-Complete port of Ryliox on the `LyraBooks` branch from the legacy
+Complete port of LyraBooks (formerly Ryliox) from the legacy
 Python/FastAPI/Astro stack to a native, GPU-rendered Rust desktop application
 powered by [`anomalyco/rune`](https://github.com/anomalyco/rune).
 
