@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-14
+
 ### Fixed
 - Keep the queue lock through shutdown, retain recent completions and ignore stale progress.
 - Prevent mock results after a startup failure and avoid exporting a full PDF after clearing the chapter selection.
@@ -224,7 +226,8 @@ powered by [`anomalyco/rune`](https://github.com/anomalyco/rune).
   `tests/integration/core/test_download_queue_service_cancel.py`,
   `tests/test_performance.py` (demo script, not a test).
 
-[Unreleased]: https://github.com/ZnOw01/LyraBooks/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/ZnOw01/LyraBooks/compare/v3.0.1...HEAD
+[3.0.1]: https://github.com/ZnOw01/LyraBooks/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/ZnOw01/LyraBooks/compare/v2.1.0...v3.0.0
 [2.1.0]: https://github.com/ZnOw01/LyraBooks/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/ZnOw01/LyraBooks/releases/tag/v2.0.0
