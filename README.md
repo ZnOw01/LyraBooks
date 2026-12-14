@@ -2,7 +2,7 @@
 
 Native desktop exporter for O'Reilly Learning books to EPUB 3 and PDF, built with Rust and [`anomalyco/rune`](https://github.com/anomalyco/rune).
 
-[![CI](https://img.shields.io/github/actions/workflow/status/ZnOw01/LyraBooks/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/ZnOw01/LyraBooks/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/ZnOw01/LyraBooks/ci.yml?branch=LyraBooks&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/ZnOw01/LyraBooks/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/actions/workflow/status/ZnOw01/LyraBooks/release.yml?style=for-the-badge&logo=githubactions&logoColor=white&label=Release)](https://github.com/ZnOw01/LyraBooks/actions/workflows/release.yml)
 [![Version](https://img.shields.io/badge/version-3.0.1-7C3AED?style=for-the-badge)](CHANGELOG.md)
 [![Rust](https://img.shields.io/badge/Rust-2024_Edition-DEA584?style=for-the-badge&logo=rust&logoColor=black)](https://www.rust-lang.org/)
@@ -52,7 +52,7 @@ Platform-specific native build tools (required by `btls-sys` for `wreq` and desk
 ### Build & Run
 
 ```bash
-git clone -b main https://github.com/ZnOw01/LyraBooks.git
+git clone -b LyraBooks https://github.com/ZnOw01/LyraBooks.git
 cd LyraBooks
 cargo build --release -p lyrabooks-app
 cargo run --release -p lyrabooks-app
