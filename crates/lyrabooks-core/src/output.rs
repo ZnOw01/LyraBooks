@@ -1200,11 +1200,14 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn cleans_non_utf8_staging_subdirectories_twice() {
+    fn cleans_staging_subdirectories_twice_without_lossy_conversion() {
         let tmp = TempDir::new().unwrap();
         let root = tmp.path().join("out");
         let guard = OutputGuard::new(&root).unwrap();
         let staging = guard.create_staging_dir(&root, "case1").unwrap();
+        // APFS rejects invalid UTF-8 at creation. Exercise Unicode cleanup there too.
+        fs::create_dir(staging.join("capítulo-日本語")).unwrap();
+        #[cfg(not(target_os = "macos"))]
         fs::create_dir(staging.join(OsString::from_vec(vec![0xff]))).unwrap();
         guard.cleanup_staging_dir(&staging).unwrap();
         assert!(!staging.exists());
