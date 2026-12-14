@@ -85,7 +85,7 @@ pub enum AppEvent {
     },
     CoverLoaded {
         url: String,
-        bytes: Arc<[u8]>,
+        bytes: Option<Arc<[u8]>>,
     },
     QueueUpdated,
     QueueError {
@@ -432,14 +432,16 @@ impl AppState {
         self.last_clock = clock;
         let mut changed = false;
 
-        let mut drained = Vec::new();
+        let mut queue_updated = false;
         while let Ok(ev) = self.events_rx.try_recv() {
-            drained.push(ev);
-        }
-        for ev in drained {
-            if self.handle_event(ev, tx) {
-                changed = true;
+            if matches!(ev, AppEvent::QueueUpdated) {
+                queue_updated = true;
+            } else {
+                changed |= self.handle_event(ev, tx);
             }
+        }
+        if queue_updated {
+            changed |= self.handle_event(AppEvent::QueueUpdated, tx);
         }
 
         let before = self.toasts.len();
@@ -569,14 +571,26 @@ impl AppState {
                         }
                     }
                 }
+                self.retain_visible_covers();
                 true
             }
             AppEvent::CoverLoaded { url, bytes } => {
-                if let Some(cache) = &self.cover_cache {
-                    let img = cache.load_scaled(bytes, 96.0, 2.0);
-                    self.covers.insert(url, img);
+                self.pending_covers.remove(&url);
+                if let (Some(cache), Some(bytes)) = (&self.cover_cache, bytes)
+                    && (self
+                        .search_results
+                        .iter()
+                        .any(|b| b.cover_url.as_ref() == Some(&url))
+                        || self
+                            .selected_metadata
+                            .as_ref()
+                            .and_then(|m| m.cover_url.as_ref())
+                            == Some(&url))
+                {
+                    self.covers.insert(url, cache.load_scaled(bytes, 96.0, 2.0));
+                    return true;
                 }
-                true
+                false
             }
             AppEvent::QueueUpdated => {
                 self.sync_live_jobs();
@@ -628,13 +642,19 @@ impl AppState {
         self.toasts.retain(|t| t.id != id);
     }
 
-    pub fn persist_preferences(&self) {
-        if self.headless {
-            return;
+    pub fn persist_preferences(&mut self) -> bool {
+        if !self.headless
+            && let Some(path) = &self.preferences_path
+            && let Err(error) = self.preferences.save(path)
+        {
+            self.push_toast(
+                self.t("settings.save_failed").to_owned(),
+                Some(error.to_string()),
+                ToastTone::Error,
+            );
+            return false;
         }
-        if let Some(path) = &self.preferences_path {
-            let _ = self.preferences.save(path);
-        }
+        true
     }
 
     pub fn set_language(&mut self, lang: Language) {
@@ -704,6 +724,9 @@ impl AppState {
     }
 
     pub fn refresh_session(&mut self) {
+        if !self.headless && self.live.is_none() {
+            return;
+        }
         if let Some(live) = &self.live {
             self.auth_seq = self.auth_seq.saturating_add(1);
             let seq = self.auth_seq;
@@ -790,6 +813,9 @@ impl AppState {
     }
 
     pub fn save_cookies(&mut self) {
+        if !self.headless && self.live.is_none() {
+            return;
+        }
         let raw = self.cookies_input.text.trim().to_string();
         if raw.is_empty() {
             let msg = self
@@ -877,9 +903,12 @@ impl AppState {
     }
 
     pub fn clear_search(&mut self) {
+        self.search_seq = self.search_seq.saturating_add(1);
+        self.search_loading = false;
         self.search_input.clear();
         self.direct_ref = None;
         self.search_results.clear();
+        self.retain_visible_covers();
         self.search_error = None;
         self.search_has_queried = false;
     }
@@ -908,11 +937,13 @@ impl AppState {
     }
 
     pub fn submit_search(&mut self) {
+        if !self.headless && self.live.is_none() {
+            return;
+        }
         self.update_direct_book_detection();
         let query = self.search_input.text.trim().to_string();
         if query.is_empty() {
-            self.search_results.clear();
-            self.search_has_queried = false;
+            self.clear_search();
             return;
         }
 
@@ -1035,6 +1066,14 @@ impl AppState {
     }
 
     pub fn select_book(&mut self, book_id: &str, summary_hint: Option<BookSummary>) {
+        if !self.headless && self.live.is_none() {
+            return;
+        }
+        self.selected_metadata = None;
+        self.chapters.clear();
+        self.selected_chapters.clear();
+        self.bump_chapters_version();
+        self.download_error = None;
         self.selected_book_id = Some(book_id.to_string());
         self.book_error = None;
         self.chapter_filter.clear();
@@ -1237,12 +1276,26 @@ impl AppState {
     pub fn active_job(&self) -> Option<&DownloadJobRecord> {
         self.jobs
             .iter()
-            .find(|j| !j.status.is_terminal())
+            .find(|j| j.status.is_active())
+            .or_else(|| self.jobs.iter().find(|j| j.status == JobStatus::Queued))
             .or_else(|| self.jobs.first())
     }
 
     pub fn has_active_download(&self) -> bool {
-        self.jobs.iter().any(|j| !j.status.is_terminal())
+        self.active_job().is_some_and(|job| {
+            !job.status.is_terminal()
+                && job.status != JobStatus::Finalizing
+                && !job.cancel_requested
+        })
+    }
+
+    pub fn can_start_download(&self) -> bool {
+        self.selected_book_id.is_some()
+            && !self.book_loading
+            && !self.download_submitting
+            && (self.headless || self.live.is_some())
+            && (!self.selected_format.supports_chapter_selection()
+                || !self.selected_chapters.is_empty())
     }
 
     pub fn start_download(&mut self) {
@@ -1255,17 +1308,14 @@ impl AppState {
             self.push_toast(msg, None, ToastTone::Warning);
             return;
         };
-        let selected_chapters = if self.selected_format.supports_chapter_selection() {
-            if self.selected_chapters.is_empty() {
-                None
-            } else {
-                let mut list: Vec<usize> = self.selected_chapters.iter().copied().collect();
-                list.sort_unstable();
-                Some(list)
-            }
-        } else {
-            None
-        };
+        if !self.can_start_download() {
+            return;
+        }
+        let selected_chapters = self.selected_format.supports_chapter_selection().then(|| {
+            let mut list: Vec<usize> = self.selected_chapters.iter().copied().collect();
+            list.sort_unstable();
+            list
+        });
 
         let formats = vec![self.selected_format];
         let skip_images = self.skip_images;
@@ -1358,17 +1408,17 @@ impl AppState {
     }
 
     pub fn cancel_active_download(&mut self) {
-        if let Some(active_id) = self
-            .jobs
-            .iter()
-            .find(|j| !j.status.is_terminal())
-            .map(|j| j.job_id.clone())
+        if self.has_active_download()
+            && let Some(job) = self.active_job()
         {
-            self.cancel_job_by_id(&active_id);
+            self.cancel_job_by_id(&job.job_id.clone());
         }
     }
 
     pub fn cancel_job_by_id(&mut self, job_id: &str) {
+        if !self.headless && self.live.is_none() {
+            return;
+        }
         if let Some(live) = &self.live {
             match live.queue.cancel_job(job_id) {
                 Ok(res) => {
@@ -1428,6 +1478,9 @@ impl AppState {
     }
 
     pub fn set_output_dir(&mut self, dir: &Path) {
+        if !self.headless && self.live.is_none() {
+            return;
+        }
         if let Some(live) = &self.live {
             match self
                 .preferences
@@ -1435,9 +1488,10 @@ impl AppState {
             {
                 Ok(canonical) => {
                     self.output_dir = canonical;
-                    self.persist_preferences();
-                    let msg = self.translator.t("settings.saved").to_string();
-                    self.push_toast(msg, None, ToastTone::Success);
+                    if self.persist_preferences() {
+                        let msg = self.translator.t("settings.saved").to_string();
+                        self.push_toast(msg, None, ToastTone::Success);
+                    }
                 }
                 Err(err) => {
                     let pair = err_pair(err);
@@ -1500,7 +1554,22 @@ impl AppState {
         self.shortcuts_open = false;
     }
 
+    fn retain_visible_covers(&mut self) {
+        let selected = self
+            .selected_metadata
+            .as_ref()
+            .and_then(|m| m.cover_url.as_ref());
+        self.covers.retain(|url, _| {
+            selected == Some(url)
+                || self
+                    .search_results
+                    .iter()
+                    .any(|b| b.cover_url.as_ref() == Some(url))
+        });
+    }
+
     fn prefetch_result_covers(&mut self) {
+        self.retain_visible_covers();
         let urls: Vec<String> = self
             .search_results
             .iter()
@@ -1524,15 +1593,18 @@ impl AppState {
         let waker = self.waker.clone();
 
         live.runtime.spawn(async move {
-            if let Ok(bytes) = client.http.get_bytes(&url_owned, false).await {
-                let arc: Arc<[u8]> = Arc::from(bytes.as_ref());
-                let _ = tx.send(AppEvent::CoverLoaded {
-                    url: url_owned,
-                    bytes: arc,
-                });
-                if let Some(w) = waker {
-                    w();
-                }
+            let bytes = client
+                .http
+                .get_bytes(&url_owned, false)
+                .await
+                .ok()
+                .map(|b| Arc::from(b.as_ref()));
+            let _ = tx.send(AppEvent::CoverLoaded {
+                url: url_owned,
+                bytes,
+            });
+            if let Some(w) = waker {
+                w();
             }
         });
     }

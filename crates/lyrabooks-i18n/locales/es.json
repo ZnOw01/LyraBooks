@@ -306,7 +306,8 @@
     "open_output_folder": "Abrir carpeta de salida",
     "default_format": "Formato predeterminado",
     "skip_images": "Omitir imágenes por defecto",
-    "saved": "Configuración guardada"
+    "saved": "Configuración guardada",
+    "save_failed": "No se pudo guardar la configuración"
   },
   "shortcuts": {
     "open_settings": "Abrir configuración",

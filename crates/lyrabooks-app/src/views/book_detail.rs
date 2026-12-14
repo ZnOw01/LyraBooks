@@ -44,6 +44,15 @@ pub fn view(s: &AppState, theme: &LyraBooksTheme, kit: &Kit) -> El {
 
     // Guided empty state when no book is selected
     let Some(meta) = &s.selected_metadata else {
+        if let Some((code, message)) = &s.book_error {
+            return card.child(
+                Callout::danger()
+                    .role("alert")
+                    .title(s.t("errors.chapters_failed"))
+                    .description(s.translate_err(code.as_ref(), message))
+                    .build(kit),
+            );
+        }
         if s.selected_book_id.is_none() {
             let steps = s.translator.t_list("download.chapters.no_book_steps");
             let mut steps_col = col().w_full().gap(4.0);
@@ -139,7 +148,7 @@ pub fn view(s: &AppState, theme: &LyraBooksTheme, kit: &Kit) -> El {
                 .variant(ButtonVariant::Submit)
                 .control_size(ControlSize::Regular)
                 .icon(&icons::DOWNLOAD)
-                .disabled(s.selected_book_id.is_none() || s.download_submitting)
+                .disabled(!s.can_start_download())
                 .on_press(|s: &mut AppState| s.start_download())
                 .build(kit)
                 .key("download-start"),
@@ -523,6 +532,8 @@ fn chapter_selector(s: &AppState, theme: &LyraBooksTheme, kit: &Kit) -> El {
             lyrabooks_core::ThemeMode::Dark => 2,
         };
         let version = (s.chapters_version, s.translator.language(), theme_key, dark);
+        let filtered = std::rc::Rc::new(filtered);
+        let keys = filtered.clone();
         col()
             .key("chapters-scroll")
             .w_full()
@@ -539,16 +550,12 @@ fn chapter_selector(s: &AppState, theme: &LyraBooksTheme, kit: &Kit) -> El {
                     .virtual_rows(
                         filtered.len(),
                         38.0,
-                        move |s: &AppState, row_idx| {
-                            let indices = s.filtered_chapter_indices();
-                            let ch_idx = indices.get(row_idx).copied().unwrap_or(row_idx);
-                            Cow::Owned(format!("chapter-row-{ch_idx}"))
+                        move |_: &AppState, row_idx| {
+                            Cow::Owned(format!("chapter-row-{}", keys[row_idx]))
                         },
                         move |s: &AppState, row_idx| {
                             let (theme, kit) = LyraBooksTheme::resolve(s.theme_mode, dark);
-                            let indices = s.filtered_chapter_indices();
-                            let ch_idx = indices.get(row_idx).copied().unwrap_or(row_idx);
-                            chapter_row(s, &theme, &kit, ch_idx)
+                            chapter_row(s, &theme, &kit, filtered[row_idx])
                         },
                     )
                     .virtual_rows_version(version),

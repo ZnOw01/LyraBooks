@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::Sha256;
 use std::collections::BTreeMap;
-use std::fs::{self, File, OpenOptions};
+#[cfg(test)]
+use std::fs;
+use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
@@ -383,7 +385,12 @@ impl AuditLogger {
         if self.retention_days == 0 || !self.log_file.exists() {
             return Ok(0);
         }
-        let cutoff = Utc::now() - Duration::days(i64::from(self.retention_days));
+        let mut state = self.state.lock();
+        let Some(cutoff) = Duration::try_days(i64::from(self.retention_days))
+            .and_then(|age| Utc::now().checked_sub_signed(age))
+        else {
+            return Ok(0);
+        };
         let file = File::open(&self.log_file)?;
         let reader = BufReader::new(file);
         let mut kept: Vec<AuditEntry> = Vec::new();
@@ -425,8 +432,9 @@ impl AuditLogger {
             out_buf.push_str(&serde_json::to_string(entry)?);
             out_buf.push('\n');
         }
-        fs::write(&self.log_file, out_buf)?;
-        set_mode_0600(&self.log_file)?;
+        crate::config::replace_file(&self.log_file, out_buf.as_bytes(), self.fsync_enabled)?;
+        state.last_hash = prev_hash;
+        state.entry_count = kept.len();
         Ok(removed)
     }
 }
@@ -605,5 +613,48 @@ mod tests {
         let final_content = fs::read_to_string(&settings.log_file).unwrap();
         assert!(final_content.contains("recent_event"));
         assert!(!final_content.contains("expired_legacy_action"));
+    }
+
+    #[test]
+    fn live_retention_resets_the_count_and_next_entry() {
+        let tmp = TempDir::new().unwrap();
+        let settings = test_settings(tmp.path());
+        let logger = AuditLogger::open(&settings).unwrap();
+        let mut entry: AuditEntry =
+            serde_json::from_str(&fs::read_to_string(&settings.log_file).unwrap()).unwrap();
+        entry.timestamp = (Utc::now() - Duration::days(400)).to_rfc3339();
+        entry.integrity_hash = entry.compute_hash(&logger.hmac_key).unwrap();
+        fs::write(
+            &settings.log_file,
+            serde_json::to_string(&entry).unwrap() + "\n",
+        )
+        .unwrap();
+        assert_eq!(logger.prune_old_entries().unwrap(), 1);
+        assert_eq!(logger.entry_count(), 0);
+        logger
+            .log(
+                AuditEventType::DataWrite,
+                AuditSeverity::Info,
+                "new",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        assert_eq!(logger.entry_count(), 1);
+        assert!(logger.verify_integrity().unwrap());
+    }
+
+    #[test]
+    fn retention_longer_than_the_calendar_keeps_the_log() {
+        let tmp = TempDir::new().unwrap();
+        let mut settings = test_settings(tmp.path());
+        settings.retention_days = u32::MAX;
+        let logger = AuditLogger::open(&settings).unwrap();
+        assert_eq!(logger.prune_old_entries().unwrap(), 0);
+        assert!(logger.verify_integrity().unwrap());
     }
 }

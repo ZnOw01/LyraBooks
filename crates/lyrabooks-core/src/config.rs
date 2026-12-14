@@ -386,7 +386,7 @@ impl LyraBooksConfig {
 
         let mut http = HttpSettings::default();
         if let Some(v) = lookup.get("http", "delay", Some("REQUEST_DELAY")) {
-            http.delay = parse_f64("REQUEST_DELAY", &v)?.max(0.0);
+            http.delay = parse_seconds("REQUEST_DELAY", &v)?.max(0.0);
         }
         if let Some(v) = lookup.get("http", "timeout", Some("REQUEST_TIMEOUT")) {
             http.timeout = parse_u64("REQUEST_TIMEOUT", &v)?.max(1);
@@ -395,7 +395,13 @@ impl LyraBooksConfig {
             http.retries = parse_usize("REQUEST_RETRIES", &v)?;
         }
         if let Some(v) = lookup.get("http", "retry_backoff", Some("REQUEST_RETRY_BACKOFF")) {
-            http.retry_backoff = parse_f64("REQUEST_RETRY_BACKOFF", &v)?.max(0.0);
+            http.retry_backoff = parse_seconds("REQUEST_RETRY_BACKOFF", &v)?.max(0.0);
+        }
+        if std::time::Duration::try_from_secs_f64(http.retry_backoff * http.retries as f64).is_err()
+        {
+            return Err(LyraBooksError::bad_request(
+                "REQUEST_RETRY_BACKOFF times REQUEST_RETRIES is too large",
+            ));
         }
         if let Some(v) = lookup.get(
             "http",
@@ -437,7 +443,7 @@ impl LyraBooksConfig {
         }
         if let Some(v) = lookup.get("queue", "poll_interval_seconds", None) {
             queue.poll_interval_seconds =
-                parse_f64("LYRABOOKS_QUEUE__POLL_INTERVAL_SECONDS", &v)?.max(0.05);
+                parse_seconds("LYRABOOKS_QUEUE__POLL_INTERVAL_SECONDS", &v)?.max(0.05);
         }
         if let Some(v) = lookup.get("queue", "terminal_job_retention", None) {
             queue.terminal_job_retention =
@@ -448,7 +454,7 @@ impl LyraBooksConfig {
         }
         if let Some(v) = lookup.get("queue", "shutdown_timeout_seconds", None) {
             queue.shutdown_timeout_seconds =
-                parse_f64("LYRABOOKS_QUEUE__SHUTDOWN_TIMEOUT_SECONDS", &v)?.max(0.1);
+                parse_seconds("LYRABOOKS_QUEUE__SHUTDOWN_TIMEOUT_SECONDS", &v)?.max(0.1);
         }
 
         let paths = PathSettings::from_raw(
@@ -479,7 +485,8 @@ impl LyraBooksConfig {
         let mut audit = AuditSettings {
             enabled: lookup
                 .get("audit", "enabled", Some("AUDIT_ENABLED"))
-                .map(|v| parse_bool(&v))
+                .map(|v| parse_bool("AUDIT_ENABLED", &v))
+                .transpose()?
                 .unwrap_or(true),
             log_file: audit_log_file,
             retention_days: lookup
@@ -489,7 +496,8 @@ impl LyraBooksConfig {
                 .unwrap_or(365),
             fsync_enabled: lookup
                 .get("audit", "fsync_enabled", Some("AUDIT_FSYNC_ENABLED"))
-                .map(|v| parse_bool(&v))
+                .map(|v| parse_bool("AUDIT_FSYNC_ENABLED", &v))
+                .transpose()?
                 .unwrap_or(true),
             hmac_key: lookup.get("audit", "hmac_key", Some("AUDIT_HMAC_KEY")),
             hmac_key_file: lookup
@@ -513,7 +521,7 @@ impl LyraBooksConfig {
             logging.level = v;
         }
         if let Some(v) = lookup.get("logging", "json_logs", None) {
-            logging.json_logs = parse_bool(&v);
+            logging.json_logs = parse_bool("LYRABOOKS_LOGGING__JSON_LOGS", &v)?;
         }
 
         let mut cache = CacheSettings::default();
@@ -613,10 +621,8 @@ impl DesktopPreferences {
         }
         let mut normalized = self.clone();
         normalized.recent_searches.truncate(MAX_RECENT_SEARCHES);
-        let json = serde_json::to_string_pretty(&normalized)?;
-        fs::write(path, json)?;
-        set_mode_0600(path)?;
-        Ok(())
+        let json = serde_json::to_vec_pretty(&normalized)?;
+        replace_file(path, &json, false)
     }
 
     /// Push a query into `recent_searches` (deduplicated, MRU-first, capped at 5).
@@ -783,13 +789,12 @@ fn read_dotenv_map(path: &Path) -> LyraBooksResult<HashMap<String, String>> {
     Ok(map)
 }
 
-struct EnvLookup<'a> {
+struct EnvLookup {
     process: HashMap<String, String>,
     dotenv: HashMap<String, String>,
-    _phantom: std::marker::PhantomData<&'a ()>,
 }
 
-impl<'a> EnvLookup<'a> {
+impl EnvLookup {
     fn new(process_env: &HashMap<String, String>, dotenv_env: &HashMap<String, String>) -> Self {
         Self {
             process: process_env
@@ -800,7 +805,6 @@ impl<'a> EnvLookup<'a> {
                 .iter()
                 .map(|(k, v)| (k.to_ascii_uppercase(), v.clone()))
                 .collect(),
-            _phantom: std::marker::PhantomData,
         }
     }
 
@@ -888,11 +892,36 @@ fn parse_str_list(raw: &str) -> Vec<String> {
         .collect()
 }
 
-fn parse_bool(raw: &str) -> bool {
-    matches!(
-        raw.trim().to_ascii_lowercase().as_str(),
-        "1" | "true" | "yes" | "on"
-    )
+// Keep the previous snapshot intact until the entire replacement is ready.
+pub(crate) fn replace_file(path: &Path, bytes: &[u8], sync: bool) -> LyraBooksResult<()> {
+    use std::io::Write;
+    let temp = path.with_file_name(format!(".{}.tmp", Uuid::new_v4()));
+    let mut opts = fs::OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let mut file = opts.create_new(true).write(true).open(&temp)?;
+    let result = (|| {
+        file.write_all(bytes)?;
+        if sync {
+            file.sync_all()?;
+        }
+        drop(file);
+        fs::rename(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    Ok(result?)
+}
+
+fn parse_bool(name: &str, raw: &str) -> LyraBooksResult<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Ok(true),
+        "0" | "false" | "no" | "off" => Ok(false),
+        _ => Err(LyraBooksError::bad_request(format!(
+            "Invalid boolean for {name}"
+        ))),
+    }
 }
 
 fn parse_u16(name: &str, raw: &str) -> LyraBooksResult<u16> {
@@ -919,10 +948,12 @@ fn parse_usize(name: &str, raw: &str) -> LyraBooksResult<usize> {
         .map_err(|_| LyraBooksError::bad_request(format!("Invalid integer for {name}: {raw}")))
 }
 
-fn parse_f64(name: &str, raw: &str) -> LyraBooksResult<f64> {
+fn parse_seconds(name: &str, raw: &str) -> LyraBooksResult<f64> {
     raw.trim()
         .parse::<f64>()
-        .map_err(|_| LyraBooksError::bad_request(format!("Invalid float for {name}: {raw}")))
+        .ok()
+        .filter(|v| v.is_finite() && std::time::Duration::try_from_secs_f64(v.max(0.0)).is_ok())
+        .ok_or_else(|| LyraBooksError::bad_request(format!("Invalid duration for {name}")))
 }
 
 #[cfg(test)]
@@ -1023,5 +1054,63 @@ mod tests {
         assert_eq!(loaded.recent_searches.len(), 5);
         assert_eq!(loaded.recent_searches[0], "query-5");
         assert_eq!(loaded.recent_searches[1], "query-7");
+    }
+
+    #[test]
+    fn rejects_invalid_durations_before_starting_workers() {
+        let tmp = TempDir::new().unwrap();
+        for (key, value) in [
+            ("LYRABOOKS_QUEUE__POLL_INTERVAL_SECONDS", "inf"),
+            ("LYRABOOKS_QUEUE__SHUTDOWN_TIMEOUT_SECONDS", "NaN"),
+            ("REQUEST_DELAY", "1e30"),
+            ("REQUEST_RETRY_BACKOFF", "NaN"),
+        ] {
+            let env = HashMap::from([(key.to_owned(), value.to_owned())]);
+            let err = LyraBooksConfig::from_sources(&env, &HashMap::new(), tmp.path(), tmp.path())
+                .unwrap_err();
+            assert_eq!(err.code, crate::ErrorCode::BadRequest);
+            assert!(err.message.contains(key));
+        }
+    }
+
+    #[test]
+    fn invalid_boolean_does_not_silently_disable_auditing() {
+        let tmp = TempDir::new().unwrap();
+        for key in [
+            "AUDIT_ENABLED",
+            "AUDIT_FSYNC_ENABLED",
+            "LYRABOOKS_LOGGING__JSON_LOGS",
+        ] {
+            let env = HashMap::from([(key.to_owned(), "treu".to_owned())]);
+            let err = LyraBooksConfig::from_sources(&env, &HashMap::new(), tmp.path(), tmp.path())
+                .unwrap_err();
+            assert_eq!(err.code, crate::ErrorCode::BadRequest);
+            assert!(err.message.contains(key));
+        }
+    }
+
+    #[test]
+    fn preferences_replace_a_complete_snapshot_and_keep_the_previous_reader_valid() {
+        use std::io::Read;
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("settings.json");
+        let mut prefs = DesktopPreferences::default();
+        prefs.save(&path).unwrap();
+        let mut reader = fs::File::open(&path).unwrap();
+        prefs.language = UiLanguage::En;
+        prefs.save(&path).unwrap();
+        let mut previous = String::new();
+        reader.read_to_string(&mut previous).unwrap();
+        assert_eq!(
+            serde_json::from_str::<DesktopPreferences>(&previous)
+                .unwrap()
+                .language,
+            UiLanguage::Es
+        );
+        assert_eq!(
+            DesktopPreferences::load(&path).unwrap().language,
+            UiLanguage::En
+        );
+        assert_eq!(tmp.path().read_dir().unwrap().count(), 1);
     }
 }

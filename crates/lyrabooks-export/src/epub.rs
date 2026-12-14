@@ -14,7 +14,7 @@ use regex::Regex;
 use scraper::Html;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use zip::write::SimpleFileOptions;
@@ -31,6 +31,14 @@ static NAME_ATTR_RE: LazyLock<Regex> =
 
 static HREF_OR_SRC_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"\b(href|src)="([^"]*)""#).expect("valid regex"));
+
+static DUPLICATE_SLASH_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"(?i)<({})\b([^>]*?)\s*/\s*/>",
+        VOID_TAGS.join("|")
+    ))
+    .expect("valid void tag regex")
+});
 
 static SCHEME_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z][A-Za-z0-9+.\-]*:").expect("valid regex"));
@@ -130,83 +138,57 @@ impl EpubGenerator {
         let canonical_oebps = fs::canonicalize(oebps)?;
         let xhtml_files = collect_files_with_ext(&canonical_oebps, "xhtml")?;
 
-        let mut id_map: HashMap<String, String> = HashMap::new();
+        // Only repair links when a fragment has a unique owner across the book.
+        let mut owners: HashMap<String, Option<String>> = HashMap::new();
         for xhtml in &xhtml_files {
-            let rel_path = to_posix_rel(&canonical_oebps, xhtml)?;
+            let rel = to_posix_rel(&canonical_oebps, xhtml)?;
             let text = fs::read_to_string(xhtml)?;
-            for caps in ID_ATTR_RE.captures_iter(&text) {
-                id_map.insert(caps[1].to_owned(), rel_path.clone());
-            }
-            for caps in NAME_ATTR_RE.captures_iter(&text) {
-                id_map
+            for caps in ID_ATTR_RE
+                .captures_iter(&text)
+                .chain(NAME_ATTR_RE.captures_iter(&text))
+            {
+                owners
                     .entry(caps[1].to_owned())
-                    .or_insert_with(|| rel_path.clone());
+                    .and_modify(|owner| {
+                        if owner.as_ref() != Some(&rel) {
+                            *owner = None;
+                        }
+                    })
+                    .or_insert_with(|| Some(rel.clone()));
             }
         }
 
-        if !id_map.is_empty() {
-            let mut documents = xhtml_files.clone();
-            let toc_ncx = canonical_oebps.join("toc.ncx");
-            if toc_ncx.is_file() {
-                documents.push(toc_ncx);
-            }
-
-            for doc_path in documents {
-                let rel_doc = to_posix_rel(&canonical_oebps, &doc_path)?;
-                let doc_dir = posix_dirname(&rel_doc);
-                let text = fs::read_to_string(&doc_path)?;
-
-                let rewritten = HREF_OR_SRC_RE.replace_all(&text, |caps: &regex::Captures<'_>| {
-                    let attr = &caps[1];
-                    let val = &caps[2];
-                    let Some((file_part, frag)) = val.split_once('#') else {
-                        return caps[0].to_owned();
-                    };
-                    if is_external_url(file_part) {
-                        return caps[0].to_owned();
-                    }
-
-                    match id_map.get(frag) {
-                        None => {
-                            if file_part.is_empty() {
-                                format!("{attr}=\"\"")
-                            } else {
-                                format!("{attr}=\"{file_part}\"")
-                            }
-                        }
-                        Some(target) => {
-                            let relative_target = posix_relpath(target, &doc_dir);
-                            if file_part.is_empty() {
-                                format!("{attr}=\"{relative_target}#{frag}\"")
-                            } else {
-                                let joined = posix_norm_join(&doc_dir, file_part);
-                                if joined != *target {
-                                    format!("{attr}=\"{relative_target}#{frag}\"")
-                                } else {
-                                    caps[0].to_owned()
-                                }
-                            }
-                        }
-                    }
-                });
-
-                if rewritten.as_ref() != text {
-                    fs::write(&doc_path, rewritten.as_ref())?;
+        let mut documents = xhtml_files;
+        let toc = canonical_oebps.join("toc.ncx");
+        if toc.is_file() {
+            documents.push(toc);
+        }
+        for doc in documents {
+            let rel = to_posix_rel(&canonical_oebps, &doc)?;
+            let dir = posix_dirname(&rel);
+            let text = fs::read_to_string(&doc)?;
+            let rewritten = HREF_OR_SRC_RE.replace_all(&text, |caps: &regex::Captures<'_>| {
+                let attr = &caps[1];
+                let Some((file, frag)) = caps[2].split_once('#') else {
+                    return caps[0].to_owned();
+                };
+                if is_external_url(file) || file.contains('?') || owners.is_empty() {
+                    return caps[0].to_owned();
                 }
-            }
-        }
-
-        // Repair any malformed `/ />` void tags left by earlier steps
-        for xhtml in xhtml_files {
-            let text = fs::read_to_string(&xhtml)?;
-            let mut fixed = text.clone();
-            for tag in VOID_TAGS {
-                let pattern = format!(r"(?i)<{tag}\b([^>]*?)\s*/\s*/>");
-                let re = Regex::new(&pattern).expect("valid void tag regex");
-                fixed = re.replace_all(&fixed, format!("<{tag}$1 />")).into_owned();
-            }
-            if fixed != text {
-                fs::write(&xhtml, fixed)?;
+                match owners.get(frag) {
+                    None => format!("{attr}=\"{file}\""),
+                    Some(Some(target))
+                        if file.is_empty() || posix_norm_join(&dir, file) != *target =>
+                    {
+                        let dest = posix_relpath(target, &dir);
+                        format!("{attr}=\"{dest}#{frag}\"")
+                    }
+                    _ => caps[0].to_owned(),
+                }
+            });
+            let fixed = DUPLICATE_SLASH_RE.replace_all(&rewritten, "<${1}${2} />");
+            if fixed.as_ref() != text {
+                fs::write(&doc, fixed.as_ref())?;
             }
         }
 
@@ -265,10 +247,20 @@ fn normalize_and_validate_chapters(
     chapters: &[ChapterInfo],
 ) -> LyraBooksResult<Vec<String>> {
     let mut rel_paths = Vec::with_capacity(chapters.len());
+    let mut used = HashSet::from([
+        "nav.xhtml".to_owned(),
+        "toc.ncx".to_owned(),
+        "content.opf".to_owned(),
+    ]);
     for ch in chapters {
         let rel = chapter_xhtml_rel(&ch.filename);
         let resolved = resolve_contained_path(oebps, &rel)?;
         let posix_rel = to_posix_rel(oebps, &resolved)?;
+        if !used.insert(posix_rel.clone()) {
+            return Err(LyraBooksError::bad_request(format!(
+                "Duplicate or reserved chapter path: {posix_rel}"
+            )));
+        }
         rel_paths.push(posix_rel);
     }
     Ok(rel_paths)
@@ -452,7 +444,8 @@ fn write_content_opf(
 
     if images_dir.is_dir() {
         let mut entries: Vec<_> = fs::read_dir(&images_dir)?
-            .filter_map(Result::ok)
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
             .map(|e| e.path())
             .filter(|p| p.is_file())
             .collect();
@@ -797,12 +790,9 @@ fn create_epub_zip(book_dir: &Path, epub_path: &Path) -> LyraBooksResult<()> {
 
     let deflated_opts =
         SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    let mut buf = Vec::new();
     for (arcname, path) in entries {
         zip.start_file(arcname, deflated_opts).map_err(zip_err)?;
-        buf.clear();
-        File::open(&path)?.read_to_end(&mut buf)?;
-        zip.write_all(&buf)?;
+        std::io::copy(&mut File::open(path)?, &mut zip)?;
     }
 
     zip.finish().map_err(zip_err)?;
@@ -815,13 +805,9 @@ fn collect_zip_files(
     out: &mut BTreeMap<String, PathBuf>,
 ) -> LyraBooksResult<()> {
     let canonical_book = fs::canonicalize(book_dir)?;
-    let mut children: Vec<_> = fs::read_dir(dir)?
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .collect();
-    children.sort();
-
-    for path in children {
+    // The BTreeMap already orders paths for deterministic archives.
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
         let meta = fs::symlink_metadata(&path)?;
         if meta.file_type().is_symlink() {
             let resolved = fs::canonicalize(&path).map_err(|_| {
@@ -854,7 +840,7 @@ fn collect_zip_files(
     Ok(())
 }
 
-fn collect_files_with_ext(root: &Path, ext: &str) -> LyraBooksResult<Vec<PathBuf>> {
+pub(crate) fn collect_files_with_ext(root: &Path, ext: &str) -> LyraBooksResult<Vec<PathBuf>> {
     let mut out = Vec::new();
     collect_files_recursive(root, root, ext, &mut out)?;
     out.sort();

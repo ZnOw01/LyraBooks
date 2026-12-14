@@ -10,8 +10,8 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  lint-and-headless:
-    name: Format, Clippy & Headless UI Smoke (Linux)
+  lint:
+    name: Format & Clippy (Linux)
     runs-on: ubuntu-latest
 
     steps:
@@ -49,32 +49,7 @@ jobs:
         run: cargo fmt --check
 
       - name: Run Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Build release binary
-        run: cargo build --release -p lyrabooks-app
-
-      - name: Run headless scene and script smoke checks
-        run: |
-          TEST_RUN_DIR="$(mktemp -d)"
-          export HOME="$TEST_RUN_DIR/home"
-          export LYRABOOKS_PATHS__DATA_DIR="$TEST_RUN_DIR/data"
-          export LYRABOOKS_PATHS__OUTPUT_DIR="$TEST_RUN_DIR/output"
-          mkdir -p "$HOME" "$LYRABOOKS_PATHS__DATA_DIR" "$LYRABOOKS_PATHS__OUTPUT_DIR" "$TEST_RUN_DIR/snaps"
-
-          ./target/release/lyrabooks --list-scenes
-          ./target/release/lyrabooks --scene session-empty --size 1280x820 --scale 2 --settle \
-            --snap "$TEST_RUN_DIR/snaps/session-empty.png" \
-            --tree "$TEST_RUN_DIR/snaps/session-empty.json"
-          ./target/release/lyrabooks --scene session-empty --script scripts/e2e_flow.json \
-            --size 1280x820 --scale 2 --settle \
-            --snap "$TEST_RUN_DIR/snaps/e2e-end.png" \
-            --tree "$TEST_RUN_DIR/snaps/e2e-end.json"
-
-          test -s "$TEST_RUN_DIR/snaps/session-empty.png"
-          test -s "$TEST_RUN_DIR/snaps/session-empty.json"
-          test -s "$TEST_RUN_DIR/snaps/e2e-end.png"
-          test -s "$TEST_RUN_DIR/snaps/e2e-end.json"
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
   build-and-test:
     name: Build & Test (${{ matrix.os }})
@@ -152,7 +127,7 @@ jobs:
           CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" \
           RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
           HOME="$(mktemp -d)" \
-          cargo test --workspace
+          cargo test --locked --workspace
 
       - name: Run workspace test suite (isolated profile, Windows)
         if: runner.os == 'Windows'
@@ -168,10 +143,33 @@ jobs:
           $env:USERPROFILE = $tmpHome
           $env:APPDATA = $appData
           $env:LOCALAPPDATA = $localAppData
-          cargo test --workspace
+          cargo test --locked --workspace
 
       - name: Build release binary
-        run: cargo build --release -p lyrabooks-app
+        run: cargo build --locked --release -p lyrabooks-app
+
+      - name: Run headless scene and script smoke checks
+        if: runner.os == 'Linux'
+        run: |
+          TEST_RUN_DIR="$(mktemp -d)"
+          export HOME="$TEST_RUN_DIR/home"
+          export LYRABOOKS_PATHS__DATA_DIR="$TEST_RUN_DIR/data"
+          export LYRABOOKS_PATHS__OUTPUT_DIR="$TEST_RUN_DIR/output"
+          mkdir -p "$HOME" "$LYRABOOKS_PATHS__DATA_DIR" "$LYRABOOKS_PATHS__OUTPUT_DIR" "$TEST_RUN_DIR/snaps"
+
+          ./target/release/lyrabooks --list-scenes
+          ./target/release/lyrabooks --scene session-empty --size 1280x820 --scale 2 --settle \
+            --snap "$TEST_RUN_DIR/snaps/session-empty.png" \
+            --tree "$TEST_RUN_DIR/snaps/session-empty.json"
+          ./target/release/lyrabooks --scene session-empty --script scripts/e2e_flow.json \
+            --size 1280x820 --scale 2 --settle \
+            --snap "$TEST_RUN_DIR/snaps/e2e-end.png" \
+            --tree "$TEST_RUN_DIR/snaps/e2e-end.json"
+
+          test -s "$TEST_RUN_DIR/snaps/session-empty.png"
+          test -s "$TEST_RUN_DIR/snaps/session-empty.json"
+          test -s "$TEST_RUN_DIR/snaps/e2e-end.png"
+          test -s "$TEST_RUN_DIR/snaps/e2e-end.json"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4

@@ -126,11 +126,7 @@ impl PdfGenerator {
 
         for (i, chapter) in chapters.iter().enumerate() {
             let rel_xhtml = chapter_xhtml_rel(&chapter.filename);
-            let xhtml_path = match resolve_existing_contained_file(&oebps, &rel_xhtml) {
-                Ok(p) => p,
-                Err(err) if err.code == ErrorCode::PathNotFound => continue,
-                Err(err) => return Err(err),
-            };
+            let xhtml_path = resolve_existing_contained_file(&oebps, &rel_xhtml)?;
 
             let raw_html = fs::read_to_string(&xhtml_path)?;
             let chapter_dir = xhtml_path.parent().unwrap_or(&oebps);
@@ -389,11 +385,7 @@ fn build_combined_typst(
     let mut rendered_any = false;
     for (idx, chapter) in chapters.iter().enumerate() {
         let rel_xhtml = chapter_xhtml_rel(&chapter.filename);
-        let xhtml_path = match resolve_existing_contained_file(oebps, &rel_xhtml) {
-            Ok(p) => p,
-            Err(err) if err.code == ErrorCode::PathNotFound => continue,
-            Err(err) => return Err(err),
-        };
+        let xhtml_path = resolve_existing_contained_file(oebps, &rel_xhtml)?;
 
         if rendered_any {
             out.push_str("#pagebreak(weak: true)\n\n");
@@ -803,36 +795,27 @@ fn render_list(node: ElementRef<'_>, ctx: &RenderContext<'_>, out: &mut String, 
 }
 
 fn render_figure(node: ElementRef<'_>, ctx: &RenderContext<'_>, out: &mut String) {
-    let mut img_part: Option<String> = None;
+    let mut has_image = false;
     let mut caption_part = String::new();
     let mut other_part = String::new();
-
     for child in node.children() {
-        if let Some(child_el) = ElementRef::wrap(child) {
-            let name = child_el.value().name().to_ascii_lowercase();
-            if name == "img" && img_part.is_none() {
-                img_part = Some(render_image_elem(child_el.value(), ctx));
-                continue;
+        if let Some(el) = ElementRef::wrap(child) {
+            match el.value().name() {
+                "figcaption" => render_children(el, ctx, &mut caption_part, true),
+                "img" | "svg" => {
+                    has_image = true;
+                    render_element(el, ctx, &mut other_part, true);
+                }
+                _ => render_element(el, ctx, &mut other_part, false),
             }
-            if name == "svg"
-                && img_part.is_none()
-                && let Some(rendered) = render_svg_elem(child_el, ctx)
-            {
-                img_part = Some(rendered);
-                continue;
-            }
-            if name == "figcaption" {
-                render_children(child_el, ctx, &mut caption_part, true);
-                continue;
-            }
-            render_element(child_el, ctx, &mut other_part, false);
         } else if let Node::Text(t) = child.value() {
             other_part.push_str(&escape_typst_text(&collapse_inline_ws(t)));
         }
     }
 
     ensure_block_break(out);
-    if let Some(body) = img_part {
+    if has_image {
+        let body = other_part.trim();
         let cap = caption_part.trim();
         if cap.is_empty() {
             out.push_str(&format!("#figure([{body}])\n\n"));

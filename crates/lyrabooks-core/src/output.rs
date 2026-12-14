@@ -449,7 +449,7 @@ impl OutputGuard {
             ));
         }
 
-        remove_dir_recursive_fd(&staging_fd, job_name).map_err(|e| {
+        remove_dir_recursive_fd(&staging_fd, job_name.as_ref()).map_err(|e| {
             LyraBooksError::new(
                 ErrorCode::InvalidOutputDir,
                 format!("Failed to remove staging directory: {e}"),
@@ -938,7 +938,7 @@ fn mkdir_unique_path(parent_dir: &Path, base: &str) -> LyraBooksResult<String> {
 }
 
 #[cfg(unix)]
-fn remove_dir_recursive_fd(parent_fd: impl AsFd, name: &str) -> std::io::Result<()> {
+fn remove_dir_recursive_fd(parent_fd: impl AsFd, name: &std::ffi::OsStr) -> std::io::Result<()> {
     let dir_fd = openat(&parent_fd, name, DIR_FLAGS, Mode::empty())?;
     let mut dir = Dir::read_from(&dir_fd)?;
     let mut subdirs: Vec<OsString> = Vec::new();
@@ -951,7 +951,13 @@ fn remove_dir_recursive_fd(parent_fd: impl AsFd, name: &str) -> std::io::Result<
             continue;
         }
         let os_name = OsString::from_vec(cname.to_vec());
-        if entry.file_type() == FileType::Directory {
+        let kind = match entry.file_type() {
+            FileType::Unknown => FileType::from_raw_mode(
+                statat(&dir_fd, &os_name, AtFlags::SYMLINK_NOFOLLOW)?.st_mode,
+            ),
+            kind => kind,
+        };
+        if kind == FileType::Directory {
             subdirs.push(os_name);
         } else {
             files.push(os_name);
@@ -963,8 +969,7 @@ fn remove_dir_recursive_fd(parent_fd: impl AsFd, name: &str) -> std::io::Result<
         unlinkat(&dir_fd, &f, AtFlags::empty())?;
     }
     for sub in subdirs {
-        let sub_str = sub.to_string_lossy();
-        remove_dir_recursive_fd(&dir_fd, &sub_str)?;
+        remove_dir_recursive_fd(&dir_fd, &sub)?;
     }
     drop(dir_fd);
     unlinkat(&parent_fd, name, AtFlags::REMOVEDIR)?;
@@ -1191,5 +1196,18 @@ mod tests {
             .publish_staged_dir(&outside_via_alias.join("book"), &root_via_alias)
             .unwrap_err();
         assert_eq!(pub_err.code, ErrorCode::PathOutsideOutputDir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cleans_non_utf8_staging_subdirectories_twice() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("out");
+        let guard = OutputGuard::new(&root).unwrap();
+        let staging = guard.create_staging_dir(&root, "case1").unwrap();
+        fs::create_dir(staging.join(OsString::from_vec(vec![0xff]))).unwrap();
+        guard.cleanup_staging_dir(&staging).unwrap();
+        assert!(!staging.exists());
+        guard.cleanup_staging_dir(&staging).unwrap();
     }
 }

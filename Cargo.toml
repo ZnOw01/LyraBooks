@@ -74,7 +74,7 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 
 # HTML, ZIP, images & PDF export
 scraper = "0.29"
-zip = "9.9"
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 typst = "0.15"
 typst-pdf = "0.15"
 typst-assets = { version = "0.15", features = ["fonts"] }

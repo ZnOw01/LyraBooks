@@ -755,14 +755,29 @@ async fn flock_singleton_and_sanitized_error_trace_on_failure() {
             .build()
             .unwrap(),
     );
+    for _ in 0..2 {
+        let job = queue1
+            .enqueue_download(
+                BOOK_ID,
+                vec![DownloadFormat::Epub],
+                None,
+                &cfg.paths.output_dir,
+                true,
+            )
+            .unwrap();
+        queue1.cancel_job(&job.job_id).unwrap();
+    }
+    let mut second_cfg = cfg.clone();
+    second_cfg.queue.terminal_job_retention = 1;
     let second_err = DownloadQueueService::start(
-        cfg.clone(),
+        second_cfg,
         Arc::new(OreillyClient::from_http(http2)),
         Arc::new(OutputGuard::new(&cfg.paths.output_root).unwrap()),
         None,
     )
     .unwrap_err();
     assert_eq!(second_err.code, ErrorCode::DownloadWorkerError);
+    assert_eq!(queue1.list_recent(2).unwrap().len(), 2);
 
     let mut events = queue1.subscribe_updates();
     let job = queue1
@@ -800,4 +815,51 @@ async fn flock_singleton_and_sanitized_error_trace_on_failure() {
 
     assert!(queue1.shutdown(Duration::from_secs(3)).await);
     server_handle.abort();
+}
+
+#[tokio::test]
+async fn late_subscriber_sees_last_queue_event() {
+    let tmp = TempDir::new().unwrap();
+    let cfg = make_test_config(&tmp, "http://127.0.0.1", 10);
+    let (queue, _) = build_test_service(&cfg);
+    let job = queue
+        .enqueue_download(
+            BOOK_ID,
+            vec![DownloadFormat::Epub],
+            None,
+            &cfg.paths.output_dir,
+            false,
+        )
+        .unwrap();
+    let cancelled = queue.cancel_job(&job.job_id).unwrap().job.unwrap();
+    assert_eq!(cancelled.status, JobStatus::Cancelled);
+    assert_eq!(queue.subscribe_latest().borrow().as_ref(), Some(&cancelled));
+    assert!(queue.shutdown(Duration::from_secs(2)).await);
+}
+
+#[test]
+fn repeated_shutdown_waits_for_the_worker_even_after_timeout() {
+    let tmp = TempDir::new().unwrap();
+    let cfg = make_test_config(&tmp, "http://127.0.0.1", 10);
+    let runtime = || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+    };
+    let worker = runtime();
+    let caller = runtime();
+    let (queue, _) = {
+        let _entered = worker.enter();
+        build_test_service(&cfg)
+    };
+    // The worker has not been polled: a timeout must not release its lock.
+    for _ in 0..2 {
+        assert!(!caller.block_on(queue.shutdown(Duration::ZERO)));
+    }
+    assert!(worker.block_on(queue.shutdown(Duration::from_secs(2))));
+    assert!(caller.block_on(queue.shutdown(Duration::from_secs(2))));
+    let _entered = worker.enter();
+    let (replacement, _) = build_test_service(&cfg);
+    assert!(worker.block_on(replacement.shutdown(Duration::from_secs(2))));
 }

@@ -12,7 +12,6 @@ use std::fs::{self, File};
 use std::io::{Cursor, Read};
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
-use std::path::Path;
 use std::process::Command;
 use tempfile::TempDir;
 use typst::World;
@@ -310,6 +309,7 @@ fn end_to_end_epub3_and_pdf_export_fixture() {
       </table>
       <figure>
         <img src="https://cdn.oreilly.com/img/diagram.png" alt="Architecture Diagram" />
+        <p>Scale in meters</p>
         <figcaption>Figure 1: Pipeline overview</figcaption>
       </figure>
       <img src="https://cdn.oreilly.com/img/missing.png" alt="Missing Diagram" />
@@ -508,6 +508,7 @@ fn end_to_end_epub3_and_pdf_export_fixture() {
         "expected non-empty extracted text from PDF"
     );
     assert!(extracted.contains("Ownership") || extracted.contains("Rust"));
+    assert!(extracted.contains("Scale in meters"));
 
     assert_eq!(pdf_out.chapter_pdfs.len(), 2);
     for (idx, ch_pdf) in pdf_out.chapter_pdfs.iter().enumerate() {
@@ -691,7 +692,137 @@ fn read_zip_string(archive: &mut ZipArchive<File>, name: &str) -> String {
     s
 }
 
-#[allow(dead_code)]
-fn _ensure_dir_exists(p: &Path) {
-    assert!(p.exists());
+#[test]
+fn void_tags_preserve_utf8_and_wrapped_body_is_not_nested() {
+    let processor = HtmlProcessor::new();
+    let processed = processor.process(
+        "<body><p>hello<br>日本語のテキスト</p></body>",
+        "123",
+        false,
+        "",
+    );
+    let rendered = processor.wrap_xhtml(&processed.content, &[], "Intro", "ja");
+    assert!(rendered.contains("<br />日本語のテキスト"));
+    assert_eq!(rendered.matches("<body").count(), 1);
+    assert_eq!(rendered.matches("</body>").count(), 1);
+}
+
+#[test]
+fn local_fragment_targets_are_not_overwritten_by_another_chapter() {
+    let tmp = TempDir::new().unwrap();
+    let a = tmp.path().join("a.xhtml");
+    let b = tmp.path().join("b.xhtml");
+    fs::write(&a, r##"<p id="top"><a href="#top">up</a><a href="a.xhtml#top">explicit</a><a href="b.xhtml#top">next</a></p><br / />"##).unwrap();
+    fs::write(
+        &b,
+        r##"<p id="top"><a href="a.xhtml?x=1#top">back</a></p>"##,
+    )
+    .unwrap();
+    EpubGenerator::new()
+        .resolve_internal_links(tmp.path())
+        .unwrap();
+    let text = fs::read_to_string(a).unwrap();
+    assert!(text.contains(r##"href="#top""##) || text.contains(r##"href="a.xhtml#top">up"##));
+    assert!(text.contains(r##"href="a.xhtml#top">explicit"##));
+    assert!(text.contains(r##"href="b.xhtml#top">next"##));
+    assert!(text.contains("<br />"));
+    assert!(
+        fs::read_to_string(b)
+            .unwrap()
+            .contains(r##"href="a.xhtml?x=1#top""##)
+    );
+}
+
+#[test]
+fn chapter_files_are_required_for_both_pdf_modes() {
+    let tmp = TempDir::new().unwrap();
+    fs::create_dir(tmp.path().join("OEBPS")).unwrap();
+    let chapter = ChapterInfo {
+        ourn: "urn:local:missing".into(),
+        title: "Missing".into(),
+        filename: "missing.html".into(),
+        content_url: String::new(),
+        images: vec![],
+        stylesheets: vec![],
+        virtual_pages: None,
+        minutes_required: None,
+    };
+    for format in [DownloadFormat::Pdf, DownloadFormat::PdfChapters] {
+        let result = PdfGenerator::new().generate_for_formats(
+            &[format],
+            &sample_book(),
+            std::slice::from_ref(&chapter),
+            &[],
+            tmp.path(),
+            &[],
+            None,
+        );
+        assert_eq!(result.unwrap_err().code, ErrorCode::PathNotFound);
+    }
+}
+
+#[test]
+fn nested_chapters_reference_css_images_relative_to_their_folder() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    fs::create_dir(root.join("Styles")).unwrap();
+    fs::create_dir_all(root.join("Text/part")).unwrap();
+    fs::write(
+        root.join("Styles/tip.png"),
+        valid_png_bytes(3, 3, [0, 0, 0, 255]),
+    )
+    .unwrap();
+    fs::write(
+        root.join("Styles/Style00.css"),
+        ".tip::before { content: url(tip.png); }",
+    )
+    .unwrap();
+    let chapter = root.join("Text/part/one.xhtml");
+    let processor = HtmlProcessor::new();
+    fs::write(
+        &chapter,
+        processor.wrap_xhtml(
+            r#"<p class="tip">Hello</p>"#,
+            &["../../Styles/Style00.css".into()],
+            "A",
+            "en",
+        ),
+    )
+    .unwrap();
+    processor.inline_css_content_images(root).unwrap();
+    assert!(
+        fs::read_to_string(chapter)
+            .unwrap()
+            .contains(r#"src="../../Images/tip.png""#)
+    );
+}
+
+#[test]
+fn chapter_name_collisions_do_not_overwrite_content() {
+    let tmp = TempDir::new().unwrap();
+    let dir = tmp.path().join("OEBPS");
+    fs::create_dir_all(dir.join("Text")).unwrap();
+    for name in ["ch.xhtml", "nav.xhtml", "Text/nav.xhtml"] {
+        fs::write(dir.join(name), "<p>Retain this chapter</p>").unwrap();
+    }
+    let chapter = |name: &str| ChapterInfo {
+        ourn: name.into(),
+        title: name.into(),
+        filename: name.into(),
+        content_url: String::new(),
+        images: vec![],
+        stylesheets: vec![],
+        virtual_pages: None,
+        minutes_required: None,
+    };
+    let generate = |chapters: &[ChapterInfo]| {
+        EpubGenerator::new().generate(&sample_book(), chapters, &[], tmp.path(), &[], None)
+    };
+    assert!(generate(&[chapter("ch.html"), chapter("ch.xhtml")]).is_err());
+    assert!(generate(&[chapter("nav.html")]).is_err());
+    assert_eq!(
+        fs::read_to_string(dir.join("nav.xhtml")).unwrap(),
+        "<p>Retain this chapter</p>"
+    );
+    assert!(generate(&[chapter("Text/nav.html")]).is_ok());
 }

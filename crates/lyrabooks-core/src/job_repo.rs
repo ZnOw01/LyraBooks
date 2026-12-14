@@ -100,7 +100,7 @@ impl Drop for WorkerLock {
 pub struct DownloadJobRepository {
     db_path: PathBuf,
     terminal_job_retention: usize,
-    lock: Mutex<()>,
+    connection: Mutex<Connection>,
 }
 
 impl DownloadJobRepository {
@@ -113,10 +113,16 @@ impl DownloadJobRepository {
         if let Some(parent) = db_path.parent() {
             ensure_secure_dir(parent)?;
         }
+        let conn = Connection::open(&db_path)?;
+        conn.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             PRAGMA busy_timeout=30000;
+             PRAGMA synchronous=NORMAL;",
+        )?;
         let repo = Self {
             db_path,
             terminal_job_retention,
-            lock: Mutex::new(()),
+            connection: Mutex::new(conn),
         };
         repo.initialize()?;
         Ok(repo)
@@ -127,19 +133,8 @@ impl DownloadJobRepository {
         &self.db_path
     }
 
-    fn connect(&self) -> LyraBooksResult<Connection> {
-        let conn = Connection::open(&self.db_path)?;
-        conn.execute_batch(
-            "PRAGMA journal_mode=WAL;
-             PRAGMA busy_timeout=30000;
-             PRAGMA synchronous=NORMAL;",
-        )?;
-        Ok(conn)
-    }
-
     fn initialize(&self) -> LyraBooksResult<()> {
-        let _guard = self.lock.lock();
-        let conn = self.connect()?;
+        let conn = self.connection.lock();
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS download_jobs (
                 seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -193,8 +188,7 @@ impl DownloadJobRepository {
             .transpose()?;
         let output_dir_str = job.output_dir.to_string_lossy().into_owned();
 
-        let _guard = self.lock.lock();
-        let mut conn = self.connect()?;
+        let mut conn = self.connection.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
         let queued_count: i64 = tx.query_row(
@@ -239,8 +233,7 @@ impl DownloadJobRepository {
     /// - prune terminal rows past `terminal_job_retention`
     pub fn requeue_inflight(&self) -> LyraBooksResult<()> {
         let now = now_f64();
-        let _guard = self.lock.lock();
-        let mut conn = self.connect()?;
+        let mut conn = self.connection.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
         tx.execute(
@@ -281,11 +274,10 @@ impl DownloadJobRepository {
     /// Atomically claim the oldest `queued` job with `cancel_requested = 0` inside `BEGIN IMMEDIATE`.
     pub fn claim_next_queued(&self) -> LyraBooksResult<Option<NewDownloadJob>> {
         let now = now_f64();
-        let _guard = self.lock.lock();
-        let mut conn = self.connect()?;
+        let mut conn = self.connection.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
-        tx.execute(
+        let cancelled = tx.execute(
             "UPDATE download_jobs SET
                 status = 'cancelled',
                 message = 'Cancelled',
@@ -296,7 +288,9 @@ impl DownloadJobRepository {
              WHERE status = 'queued' AND cancel_requested = 1",
             params![now, now],
         )?;
-        self.prune_terminal_jobs_conn(&tx)?;
+        if cancelled > 0 {
+            self.prune_terminal_jobs_conn(&tx)?;
+        }
 
         let next_job_id: Option<String> = tx
             .query_row(
@@ -349,8 +343,7 @@ impl DownloadJobRepository {
         progress: &JobProgressUpdate,
     ) -> LyraBooksResult<bool> {
         let now = now_f64();
-        let _guard = self.lock.lock();
-        let conn = self.connect()?;
+        let conn = self.connection.lock();
         let message = if progress.message.is_empty() {
             None
         } else {
@@ -379,8 +372,8 @@ impl DownloadJobRepository {
                 code = NULL,
                 details_json = NULL,
                 trace_log = NULL
-             WHERE job_id = ?9
-               AND status NOT IN ('completed', 'error', 'cancelled')",
+             WHERE job_id = ?9 AND cancel_requested = 0
+               AND status NOT IN ('completed', 'error', 'cancelled', 'finalizing')",
             params![
                 progress.status.as_str(),
                 i64::from(progress.percentage),
@@ -399,8 +392,7 @@ impl DownloadJobRepository {
     /// Transition an active non-cancelled job into `finalizing` (the durable point of no return).
     pub fn mark_finalizing(&self, job_id: &str) -> LyraBooksResult<bool> {
         let now = now_f64();
-        let _guard = self.lock.lock();
-        let conn = self.connect()?;
+        let conn = self.connection.lock();
         let rows = conn.execute(
             "UPDATE download_jobs SET
                 status = 'finalizing',
@@ -436,8 +428,7 @@ impl DownloadJobRepository {
             Some(serde_json::to_string(&paths)?)
         };
 
-        let _guard = self.lock.lock();
-        let mut conn = self.connect()?;
+        let mut conn = self.connection.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let rows = tx.execute(
             "UPDATE download_jobs SET
@@ -486,8 +477,7 @@ impl DownloadJobRepository {
             .as_ref()
             .map(|p| p.to_string_lossy().into_owned());
 
-        let _guard = self.lock.lock();
-        let mut conn = self.connect()?;
+        let mut conn = self.connection.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let rows = tx.execute(
             "UPDATE download_jobs SET
@@ -525,8 +515,7 @@ impl DownloadJobRepository {
     pub fn mark_cancelled(&self, job_id: &str, message: Option<&str>) -> LyraBooksResult<bool> {
         let now = now_f64();
         let msg = message.unwrap_or("Cancelled");
-        let _guard = self.lock.lock();
-        let mut conn = self.connect()?;
+        let mut conn = self.connection.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let rows = tx.execute(
             "UPDATE download_jobs SET
@@ -553,8 +542,7 @@ impl DownloadJobRepository {
     /// Request user cancellation (`SPEC.md` §3.4 state machine).
     pub fn request_cancel(&self, job_id: &str) -> LyraBooksResult<CancelResult> {
         let now = now_f64();
-        let _guard = self.lock.lock();
-        let mut conn = self.connect()?;
+        let mut conn = self.connection.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
         let Some(existing) = get_by_id_conn(&tx, job_id)? else {
@@ -626,8 +614,7 @@ impl DownloadJobRepository {
     }
 
     pub fn is_cancel_requested(&self, job_id: &str) -> LyraBooksResult<bool> {
-        let _guard = self.lock.lock();
-        let conn = self.connect()?;
+        let conn = self.connection.lock();
         let flag: Option<i64> = conn
             .query_row(
                 "SELECT cancel_requested FROM download_jobs WHERE job_id = ?1 LIMIT 1",
@@ -639,14 +626,12 @@ impl DownloadJobRepository {
     }
 
     pub fn get_job(&self, job_id: &str) -> LyraBooksResult<Option<DownloadJobRecord>> {
-        let _guard = self.lock.lock();
-        let conn = self.connect()?;
+        let conn = self.connection.lock();
         get_by_id_conn(&conn, job_id)
     }
 
     pub fn get_latest(&self) -> LyraBooksResult<Option<DownloadJobRecord>> {
-        let _guard = self.lock.lock();
-        let conn = self.connect()?;
+        let conn = self.connection.lock();
         let mut stmt = conn.prepare("SELECT * FROM download_jobs ORDER BY seq DESC LIMIT 1")?;
         let mut rows = stmt.query_map([], row_to_record)?;
         match rows.next() {
@@ -662,8 +647,7 @@ impl DownloadJobRepository {
     }
 
     pub fn get_latest_cancellable(&self) -> LyraBooksResult<Option<String>> {
-        let _guard = self.lock.lock();
-        let conn = self.connect()?;
+        let conn = self.connection.lock();
         let active: Option<String> = conn
             .query_row(
                 "SELECT job_id FROM download_jobs
@@ -692,23 +676,28 @@ impl DownloadJobRepository {
     }
 
     pub fn list_recent(&self, limit: usize) -> LyraBooksResult<Vec<DownloadJobRecord>> {
-        let _guard = self.lock.lock();
-        let conn = self.connect()?;
-        let mut stmt = conn.prepare("SELECT * FROM download_jobs ORDER BY seq DESC LIMIT ?1")?;
-        let mut records: Vec<DownloadJobRecord> = stmt
-            .query_map([limit as i64], row_to_record)?
-            .collect::<Result<Vec<_>, _>>()?;
-        for rec in &mut records {
-            if rec.status == JobStatus::Queued {
-                rec.queue_position = Some(get_queue_position_conn(&conn, rec.seq)?);
+        let conn = self.connection.lock();
+        // One snapshot: recent rows form a contiguous suffix of the FIFO queue.
+        let mut stmt = conn.prepare_cached(
+            "SELECT *, (SELECT COUNT(*) FROM download_jobs WHERE status = 'queued') AS queued_count
+             FROM download_jobs ORDER BY seq DESC LIMIT ?1",
+        )?;
+        let mut rows = stmt.query([i64::try_from(limit).unwrap_or(i64::MAX)])?;
+        let mut records = Vec::new();
+        let mut newer_queued = 0;
+        while let Some(row) = rows.next()? {
+            let mut record = row_to_record(row)?;
+            if record.status == JobStatus::Queued {
+                record.queue_position = Some(row.get::<_, u32>("queued_count")? - newer_queued);
+                newer_queued += 1;
             }
+            records.push(record);
         }
         Ok(records)
     }
 
     pub fn count_queued(&self) -> LyraBooksResult<usize> {
-        let _guard = self.lock.lock();
-        let conn = self.connect()?;
+        let conn = self.connection.lock();
         let count: i64 = conn.query_row(
             "SELECT COUNT(*) FROM download_jobs WHERE status = 'queued'",
             [],
@@ -718,8 +707,7 @@ impl DownloadJobRepository {
     }
 
     pub fn count_active(&self) -> LyraBooksResult<usize> {
-        let _guard = self.lock.lock();
-        let conn = self.connect()?;
+        let conn = self.connection.lock();
         let count: i64 = conn.query_row(
             "SELECT COUNT(*) FROM download_jobs
              WHERE status NOT IN ('completed', 'error', 'cancelled')
@@ -739,7 +727,7 @@ impl DownloadJobRepository {
              WHERE seq IN (
                 SELECT seq FROM download_jobs
                 WHERE status IN ('completed', 'error', 'cancelled')
-                ORDER BY seq DESC
+                ORDER BY finished_at DESC, seq DESC
                 LIMIT -1 OFFSET ?1
              )",
             [self.terminal_job_retention as i64],
@@ -853,7 +841,7 @@ fn row_to_record(row: &Row<'_>) -> rusqlite::Result<DownloadJobRecord> {
 }
 
 fn now_f64() -> f64 {
-    Utc::now().timestamp_millis() as f64 / 1000.0
+    Utc::now().timestamp_micros() as f64 / 1_000_000.0
 }
 
 #[cfg(test)]
@@ -1059,5 +1047,98 @@ mod tests {
         assert_eq!(recent.len(), 2);
         assert_eq!(recent[0].job_id, ids[3]);
         assert_eq!(recent[1].job_id, ids[2]);
+    }
+
+    #[test]
+    fn late_progress_cannot_reopen_a_finalizing_or_cancelled_job() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("queue.sqlite3");
+        let worker = DownloadJobRepository::open(&path, 500).unwrap();
+        let other = DownloadJobRepository::open(&path, 500).unwrap();
+        let progress = JobProgressUpdate {
+            status: JobStatus::ProcessingChapters,
+            percentage: 50,
+            ..Default::default()
+        };
+        for cancel in [false, true] {
+            let job = NewDownloadJob::create(
+                "1234567890",
+                tmp.path(),
+                vec![DownloadFormat::Pdf],
+                None,
+                true,
+            );
+            worker.enqueue_job(&job, 5).unwrap();
+            assert_eq!(
+                worker.claim_next_queued().unwrap().unwrap().job_id,
+                job.job_id
+            );
+            if cancel {
+                assert_eq!(
+                    other.request_cancel(&job.job_id).unwrap().outcome,
+                    CancelOutcome::CancelSignalled
+                );
+            } else {
+                assert!(other.mark_finalizing(&job.job_id).unwrap());
+            }
+            assert!(!worker.update_progress(&job.job_id, &progress).unwrap());
+            let record = other.get_job(&job.job_id).unwrap().unwrap();
+            if cancel {
+                assert!(record.cancel_requested);
+            } else {
+                assert_eq!(record.status, JobStatus::Finalizing);
+                assert_eq!(
+                    other.request_cancel(&job.job_id).unwrap().outcome,
+                    CancelOutcome::TooLate
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn recent_limit_preserves_global_queue_positions_across_gaps() {
+        let tmp = TempDir::new().unwrap();
+        let repo = DownloadJobRepository::open(tmp.path().join("jobs.db"), 500).unwrap();
+        for i in 0..6 {
+            let job = NewDownloadJob::create(
+                i.to_string(),
+                tmp.path(),
+                vec![DownloadFormat::Epub],
+                None,
+                false,
+            );
+            repo.enqueue_job(&job, 10).unwrap();
+            if i == 3 || i == 5 {
+                repo.request_cancel(&job.job_id).unwrap();
+            }
+        }
+        let recent = repo.list_recent(4).unwrap();
+        assert_eq!(
+            recent.iter().map(|j| j.queue_position).collect::<Vec<_>>(),
+            [None, Some(4), None, Some(3)]
+        );
+        assert!(repo.list_recent(0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn retention_keeps_the_latest_completion_not_the_newest_submission() {
+        let tmp = TempDir::new().unwrap();
+        let repo = DownloadJobRepository::open(tmp.path().join("jobs.db"), 1).unwrap();
+        let first = NewDownloadJob::create("first", tmp.path(), vec![], None, false);
+        let second = NewDownloadJob::create("second", tmp.path(), vec![], None, false);
+        repo.enqueue_job(&first, 2).unwrap();
+        repo.claim_next_queued().unwrap().unwrap();
+        repo.enqueue_job(&second, 2).unwrap();
+        repo.request_cancel(&second.job_id).unwrap();
+        let done = JobCompletionResult {
+            title: "First".into(),
+            epub: None,
+            pdf: vec![],
+        };
+        assert!(repo.mark_completed(&first.job_id, &done).unwrap());
+        let recent = repo.list_recent(2).unwrap();
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].job_id, first.job_id);
+        assert_eq!(recent[0].status, JobStatus::Completed);
     }
 }

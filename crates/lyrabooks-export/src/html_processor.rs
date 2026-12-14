@@ -115,6 +115,14 @@ impl HtmlProcessor {
             .collect::<Vec<_>>()
             .join("\n");
         let safe_title = escape_xml_text(title);
+        let trimmed = content.trim();
+        let is_body = (trimmed.starts_with("<body>") || trimmed.starts_with("<body "))
+            && trimmed.ends_with("</body>");
+        let (open, close) = if is_body {
+            ("", "")
+        } else {
+            ("<body>", "</body>")
+        };
 
         let css_section = if css_links.is_empty() {
             String::new()
@@ -133,9 +141,9 @@ body{{margin:1em;background-color:transparent!important;}}\n\
 #sbo-rt-content *{{text-indent:0pt!important;}}\n\
 </style>\n\
 </head>\n\
-<body>\n\
+{open}\n\
 {content}\n\
-</body>\n\
+{close}\n\
 </html>"
         )
     }
@@ -156,7 +164,8 @@ body{{margin:1em;background-color:transparent!important;}}\n\
         let images_dir = resolve_contained_path(oebps, "Images")?;
 
         let mut css_paths: Vec<_> = fs::read_dir(&styles_dir)?
-            .filter_map(Result::ok)
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
             .map(|entry| entry.path())
             .filter(|path| {
                 path.is_file()
@@ -185,22 +194,16 @@ body{{margin:1em;background-color:transparent!important;}}\n\
             return Ok(());
         }
 
-        let mut xhtml_paths: Vec<_> = fs::read_dir(oebps)?
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| {
-                path.is_file()
-                    && path.extension().and_then(|e| e.to_str()) == Some("xhtml")
-                    && !matches!(
-                        path.file_name().and_then(|n| n.to_str()),
-                        Some("nav.xhtml" | "toc.ncx")
-                    )
-            })
-            .collect();
-        xhtml_paths.sort();
-
-        for xhtml_path in xhtml_paths {
-            inject_images_into_xhtml(&xhtml_path, &rules)?;
+        let root = fs::canonicalize(oebps)?;
+        for path in crate::epub::collect_files_with_ext(&root, "xhtml")? {
+            let rel = path.strip_prefix(&root).map_err(|_| {
+                LyraBooksError::new(ErrorCode::PathOutsideOutputDir, "Invalid chapter path")
+            })?;
+            if rel == Path::new("nav.xhtml") {
+                continue;
+            }
+            let prefix = "../".repeat(rel.components().count() - 1);
+            inject_images_into_xhtml(&path, &prefix, &rules)?;
         }
 
         Ok(())
@@ -815,7 +818,11 @@ fn maybe_self_close_void_tag(tag_slice: &str, rest: &str) -> Option<String> {
 
     // If an explicit closing tag immediately follows (e.g., <img ...></img>), leave as-is.
     let closing = format!("</{lower_name}>");
-    if rest.len() >= closing.len() && rest[..closing.len()].eq_ignore_ascii_case(&closing) {
+    if rest
+        .as_bytes()
+        .get(..closing.len())
+        .is_some_and(|s| s.eq_ignore_ascii_case(closing.as_bytes()))
+    {
         return None;
     }
 
@@ -932,6 +939,7 @@ fn extract_css_content_url_rules(
 
 fn inject_images_into_xhtml(
     xhtml_path: &Path,
+    prefix: &str,
     rules: &[(String, String, bool)],
 ) -> LyraBooksResult<()> {
     let original = fs::read_to_string(xhtml_path)?;
@@ -956,7 +964,12 @@ fn inject_images_into_xhtml(
         for el_id in matching_ids {
             let mut img_elem = img_tmpl.clone();
             img_elem.attrs.clear();
-            set_or_insert_attr(&mut img_elem, &img_tmpl, "src", img_src);
+            set_or_insert_attr(
+                &mut img_elem,
+                &img_tmpl,
+                "src",
+                &format!("{prefix}{img_src}"),
+            );
             set_or_insert_attr(&mut img_elem, &img_tmpl, "alt", "");
             set_or_insert_attr(
                 &mut img_elem,

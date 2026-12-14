@@ -6,6 +6,6 @@ Comment=Export O'Reilly Learning books to EPUB 3 and PDF
 Exec=lyrabooks
 Icon=lyrabooks
 Terminal=false
-Categories=Utility;Office;Education;
+Categories=Office;
 StartupNotify=true
 StartupWMClass=dev.lyrabooks.app

@@ -59,7 +59,7 @@ jobs:
           key: release-linux-x86_64
 
       - name: Build release binary
-        run: cargo build --release -p lyrabooks-app --target x86_64-unknown-linux-gnu
+        run: cargo build --locked --release -p lyrabooks-app --target x86_64-unknown-linux-gnu
 
       - name: Assemble AppDir and build AppImage + tarball
         run: |
@@ -128,7 +128,7 @@ jobs:
           key: release-macos-arm64
 
       - name: Build release binary
-        run: cargo build --release -p lyrabooks-app --target aarch64-apple-darwin
+        run: cargo build --locked --release -p lyrabooks-app --target aarch64-apple-darwin
 
       - name: Assemble LyraBooks.app, DMG, and tarball
         run: |
@@ -188,7 +188,7 @@ jobs:
           key: release-windows-x86_64
 
       - name: Build release binary
-        run: cargo build --release -p lyrabooks-app --target x86_64-pc-windows-msvc
+        run: cargo build --locked --release -p lyrabooks-app --target x86_64-pc-windows-msvc
 
       - name: Package Windows executable and zip archive
         shell: pwsh

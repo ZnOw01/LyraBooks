@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Keep the queue lock through shutdown, retain recent completions and ignore stale progress.
+- Prevent mock results after a startup failure and avoid exporting a full PDF after clearing the chapter selection.
+- Preserve Unicode, nested chapter assets, figure content and local links during export. Report missing PDF chapters.
+- Reject invalid timeout and boolean settings and replace preferences atomically.
+
+### Changed
+- Reuse SQLite connections, batch queue refreshes and stream large EPUB assets.
+- Remove unused direct dependencies and reuse the Linux release build for UI checks.
+
 ## [3.0.0] - 2026-12-05
 
 Complete port of LyraBooks from the legacy

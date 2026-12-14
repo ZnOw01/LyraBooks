@@ -19,7 +19,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, broadcast, watch};
-use tokio::task::JoinHandle;
 
 const BROADCAST_CAPACITY: usize = 256;
 const WORKER_ERROR_LOG_COOLDOWN: Duration = Duration::from_secs(60);
@@ -48,8 +47,7 @@ struct QueueShared {
     repo: Arc<DownloadJobRepository>,
     orchestrator: DownloadOrchestrator,
     audit: Option<Arc<AuditLogger>>,
-    worker_lock: Mutex<Option<WorkerLock>>,
-    worker_handle: Mutex<Option<JoinHandle<()>>>,
+    worker_done: watch::Receiver<bool>,
     active_job: Mutex<Option<ActiveJobState>>,
     shutdown_flag: AtomicBool,
     wake_notify: Notify,
@@ -78,7 +76,7 @@ impl QueueShared {
                 self.repo.get_latest().ok().flatten()
             }
         };
-        let _ = self.latest_tx.send(latest_snapshot);
+        self.latest_tx.send_replace(latest_snapshot);
         let _ = self.updates_tx.send(event);
         let cb = self.wake_callback.lock().clone();
         if let Some(wake) = cb {
@@ -88,7 +86,7 @@ impl QueueShared {
 
     fn refresh_latest(&self) {
         let latest = self.repo.get_latest().ok().flatten();
-        let _ = self.latest_tx.send(latest);
+        self.latest_tx.send_replace(latest);
         let cb = self.wake_callback.lock().clone();
         if let Some(wake) = cb {
             wake();
@@ -161,15 +159,16 @@ impl DownloadQueueService {
             ));
         }
 
+        let worker_lock =
+            WorkerLock::try_acquire(&worker_lock_path(&config.paths.download_queue_db))?;
         let repo = Arc::new(DownloadJobRepository::open(
             &config.paths.download_queue_db,
             config.queue.terminal_job_retention,
         )?);
-        let worker_lock =
-            WorkerLock::try_acquire(&worker_lock_path(&config.paths.download_queue_db))?;
         repo.requeue_inflight()?;
 
-        let initial_latest = repo.get_latest().ok().flatten();
+        let initial_latest = repo.get_latest()?;
+        let (done, worker_done) = watch::channel(false);
         let (updates_tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         let (latest_tx, _) = watch::channel(initial_latest);
 
@@ -180,8 +179,7 @@ impl DownloadQueueService {
             repo,
             orchestrator,
             audit,
-            worker_lock: Mutex::new(Some(worker_lock)),
-            worker_handle: Mutex::new(None),
+            worker_done,
             active_job: Mutex::new(None),
             shutdown_flag: AtomicBool::new(false),
             wake_notify: Notify::new(),
@@ -190,11 +188,13 @@ impl DownloadQueueService {
             wake_callback: Mutex::new(None),
         });
 
+        // The task owns the lock until it actually stops, even if a caller times out.
         let worker_shared = Arc::clone(&shared);
-        let join_handle = handle.spawn(async move {
+        handle.spawn(async move {
             run_worker_loop(worker_shared).await;
+            drop(worker_lock);
+            done.send_replace(true);
         });
-        *shared.worker_handle.lock() = Some(join_handle);
 
         tracing::info!("Download queue service started");
         Ok(Self {
@@ -361,20 +361,18 @@ impl DownloadQueueService {
         let shared = &self.guard.shared;
         shared.trigger_shutdown();
 
-        let handle = shared.worker_handle.lock().take();
-        let stopped_cleanly = match handle {
-            Some(h) => tokio::time::timeout(timeout, h).await.is_ok(),
-            None => true,
-        };
-
-        if stopped_cleanly {
-            let _ = shared.worker_lock.lock().take();
-            tracing::info!("Download queue service shut down cleanly");
-        } else {
-            tracing::warn!("Download queue worker did not exit before shutdown timeout");
+        let mut done = shared.worker_done.clone();
+        match tokio::time::timeout(timeout, done.wait_for(|finished| *finished)).await {
+            Ok(Ok(_)) => true,
+            Ok(Err(_)) => {
+                tracing::error!("Queue worker exited unexpectedly");
+                false
+            }
+            Err(_) => {
+                tracing::warn!("Download queue worker did not exit before shutdown timeout");
+                false
+            }
         }
-
-        stopped_cleanly
     }
 }
 
@@ -496,6 +494,16 @@ async fn execute_claimed_job(shared: &Arc<QueueShared>, job: NewDownloadJob) {
     }
 }
 
+fn persisted(result: LyraBooksResult<bool>, job: &NewDownloadJob) -> bool {
+    match result {
+        Ok(changed) => changed,
+        Err(err) => {
+            tracing::error!(job_id = %job.job_id, error = %err, "Cannot persist terminal job status");
+            false
+        }
+    }
+}
+
 fn handle_job_success(shared: &QueueShared, job: &NewDownloadJob, outcome: DownloadOutcome) {
     // Only a user cancel may void a finished download before completion is persisted.
     if shared
@@ -503,9 +511,14 @@ fn handle_job_success(shared: &QueueShared, job: &NewDownloadJob, outcome: Downl
         .is_cancel_requested(&job.job_id)
         .unwrap_or(false)
     {
-        let _ = shared
-            .repo
-            .mark_cancelled(&job.job_id, Some("Download cancelled by user"));
+        if !persisted(
+            shared
+                .repo
+                .mark_cancelled(&job.job_id, Some("Download cancelled by user")),
+            job,
+        ) {
+            return;
+        }
         if let Some(ref audit) = shared.audit {
             let _ = audit.log_download(
                 AuditEventType::DownloadCancelled,
@@ -604,7 +617,9 @@ fn handle_job_failure(
             details: None,
             trace_log: None,
         };
-        let _ = shared.repo.mark_error(&job.job_id, &failure);
+        if !persisted(shared.repo.mark_error(&job.job_id, &failure), job) {
+            return;
+        }
         if let Some(ref audit) = shared.audit {
             let _ = audit.log_download(
                 AuditEventType::DownloadCancelled,
@@ -645,7 +660,9 @@ fn record_unexpected_failure(shared: &QueueShared, job: &NewDownloadJob, err: &L
         trace_log,
     };
 
-    let _ = shared.repo.mark_error(&job.job_id, &failure);
+    if !persisted(shared.repo.mark_error(&job.job_id, &failure), job) {
+        return;
+    }
     if let Some(ref audit) = shared.audit {
         let _ = audit.log_download(
             AuditEventType::DownloadFailed,

@@ -306,7 +306,8 @@
     "open_output_folder": "Open output folder",
     "default_format": "Default format",
     "skip_images": "Skip images by default",
-    "saved": "Settings saved"
+    "saved": "Settings saved",
+    "save_failed": "Could not save settings"
   },
   "shortcuts": {
     "open_settings": "Open settings",

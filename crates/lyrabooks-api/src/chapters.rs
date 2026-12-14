@@ -239,10 +239,13 @@ fn flatten_toc_filenames(toc: &[TocNode]) -> Vec<String> {
 
 fn walk_toc(nodes: &[TocNode], out: &mut Vec<String>, seen: &mut HashSet<String>) {
     for node in nodes {
-        if let Some(ref ref_id) = node.reference_id
-            && !ref_id.is_empty()
+        if let Some(reference) = node
+            .reference_id
+            .as_deref()
+            .filter(|id| !id.is_empty())
+            .or(node.href.as_deref())
         {
-            let fname = extract_filename(ref_id);
+            let fname = extract_filename(reference.split(['#', '?']).next().unwrap_or_default());
             if !fname.is_empty() && seen.insert(fname.clone()) {
                 out.push(fname);
             }
@@ -391,5 +394,27 @@ mod tests {
             ]
         });
         assert_eq!(parse_toc_value(&obj_json).len(), 1);
+    }
+
+    #[test]
+    fn toc_uses_file_part_only_and_accepts_href_only_entries() {
+        let chapters = vec![
+            mk_chapter("b.html", "B"),
+            mk_chapter("c.html", "C"),
+            mk_chapter("a.html", "A"),
+        ];
+        let toc = parse_toc_value(&serde_json::json!([
+            {"reference_id":"id-/a.html#heading"},
+            {"href":"c.html?edition=2#intro"},
+            {"reference_id":"id-/b.html"}
+        ]));
+        let ordered = ChaptersService::reorder_by_toc(chapters, &toc);
+        assert_eq!(
+            ordered
+                .iter()
+                .map(|ch| ch.filename.as_str())
+                .collect::<Vec<_>>(),
+            ["a.html", "c.html", "b.html"]
+        );
     }
 }

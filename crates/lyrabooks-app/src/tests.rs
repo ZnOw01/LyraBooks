@@ -262,3 +262,97 @@ fn all_scenes_render_without_panics_or_raw_i18n_keys() {
         assert_no_raw_i18n_keys(&tree);
     }
 }
+
+#[test]
+fn cancelling_prioritizes_the_running_job_over_newer_waiting_jobs() {
+    let mut state = new_test_state();
+    scenes::scene_queue_active(&mut state);
+    state.jobs.swap(0, 1);
+    let mut rt = new_test_runtime(state);
+    rt.click("download-cancel");
+    rt.settle_all();
+    assert_eq!(rt.state.jobs[1].status, JobStatus::Cancelled);
+    assert_eq!(rt.state.jobs[0].status, JobStatus::Queued);
+}
+
+#[test]
+fn clearing_pdf_selection_never_queues_the_entire_book() {
+    let mut state = new_test_state();
+    scenes::scene_chapters_pdf(&mut state);
+    let mut rt = new_test_runtime(state);
+    for format in [DownloadFormat::Pdf, DownloadFormat::PdfChapters] {
+        rt.update(|s, _| s.set_format(format));
+        rt.settle_all();
+        rt.click("chapters-clear");
+        rt.settle_all();
+        rt.click("download-start");
+        rt.state.start_download();
+        assert!(rt.state.jobs.is_empty());
+    }
+    rt.state.set_format(DownloadFormat::Epub);
+    rt.state.start_download();
+    assert_eq!(rt.state.jobs.len(), 1);
+    assert_eq!(rt.state.jobs[0].selected_chapters, None);
+}
+
+#[test]
+fn cleared_search_ignores_a_delayed_response() {
+    let mut state = new_test_state();
+    state.search_input.replace_text("old query".to_string());
+    state.search_loading = true;
+    state.clear_search();
+    state
+        .events_tx
+        .send(AppEvent::SearchCompleted {
+            seq: 0,
+            query: "old query".into(),
+            result: Ok(crate::state::fixture_books()),
+        })
+        .unwrap();
+    state.poll(1.0, &mut rune::Tx::default());
+    assert!(!state.search_loading && !state.search_has_queried);
+    assert!(state.search_results.is_empty());
+    assert!(
+        !state
+            .preferences
+            .recent_searches
+            .iter()
+            .any(|q| q == "old query")
+    );
+}
+
+#[test]
+fn desktop_startup_failure_never_uses_demo_data() {
+    let (tx, rx) = mpsc::channel();
+    let mut state = AppState::new_offline(false, tx, rx);
+    state.session_error = Some((None, "Cannot start worker".into()));
+    state.pick_topic("Rust");
+    assert!(state.search_results.is_empty());
+    state.select_book("9781098141073", None);
+    assert!(state.selected_metadata.is_none());
+    state.start_download();
+    assert!(state.jobs.is_empty());
+    assert!(state.session_error.is_some());
+}
+
+#[test]
+fn loading_another_book_blocks_export_of_previous_chapters() {
+    let mut state = new_test_state();
+    scenes::scene_chapters_pdf(&mut state);
+    state.book_loading = true;
+    state.start_download();
+    assert!(state.jobs.is_empty());
+}
+
+#[test]
+fn failed_cover_requests_can_be_retried() {
+    let mut state = new_test_state();
+    let url = "missing".to_string();
+    state.pending_covers.insert(url.clone());
+    state
+        .events_tx
+        .send(AppEvent::CoverLoaded { url, bytes: None })
+        .unwrap();
+    state.poll(1.0, &mut rune::Tx::default());
+    assert!(state.pending_covers.is_empty());
+}
